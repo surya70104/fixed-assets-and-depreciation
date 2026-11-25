@@ -1,0 +1,26 @@
+{
+  "entity_ref": "DEMO",
+  "period_start": "2026-04-01",
+  "period_end": "2027-03-31",
+  "snapshot_ref": "fixture:DEMO:FY2026-27:signed-off",
+  "locked": true,
+  "locked_at": "2027-04-20T10:00:00+05:30",
+  "lines": [
+    {"account_code": "1001", "account_name": "Plant and Machinery - Cost", "group_name": "Property, Plant and Equipment",
+     "opening_balance": "1050000.00", "period_debit": "1008000.00", "period_credit": "460000.00", "closing_balance": "1598000.00"},
+    {"account_code": "1002", "account_name": "Plant and Machinery - Accumulated Depreciation", "group_name": "Property, Plant and Equipment",
+     "closing_balance": "-420337.90"},
+    {"account_code": "1003", "account_name": "Furniture - Cost", "group_name": "Property, Plant and Equipment",
+     "closing_balance": "45000.00"},
+    {"account_code": "1010", "account_name": "Capital Work in Progress", "group_name": "Capital work-in-progress",
+     "closing_balance": "300000.00"},
+    {"account_code": "2001", "account_name": "Bank", "group_name": "Cash and bank balances",
+     "closing_balance": "5000000.00"},
+    {"account_code": "3001", "account_name": "Share Capital", "group_name": "Equity",
+     "closing_balance": "-6315506.85"},
+    {"account_code": "4001", "account_name": "Proceeds on Disposal of Fixed Assets", "group_name": "Other income",
+     "closing_balance": "-300000.00"},
+    {"account_code": "5001", "account_name": "Depreciation Expense", "group_name": "Indirect expenses",
+     "closing_balance": "92844.75"}
+  ]
+}

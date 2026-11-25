@@ -1,0 +1,114 @@
+// The only place that talks to the backend. Every call sends the X-User-Id header of the role chosen in the top bar.
+import type {
+  Asset, AssetClass, AssetEvent, Basis, BasisName, Block, BlockCompute, BookRow, Entity, EntityBook, EntityRecompute, Finding,
+  LedgerRole, Mapping, Me, ReconRun, ReconRunSummary, RuleInfo, TrialBalance,
+} from "./types";
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+let currentUserId = 1;
+export function setUserId(id: number): void {
+  currentUserId = id;
+}
+export function getUserId(): number {
+  return currentUserId;
+}
+
+/** FastAPI sends either {"detail": "text"} or {"detail": [{loc, msg}, ...]} - turn both into one readable sentence. */
+export function describeError(body: unknown, status: number): string {
+  const detail = (body as { detail?: unknown } | null)?.detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    return detail
+      .map((d: { loc?: (string | number)[]; msg?: string }) => {
+        const field = (d.loc ?? []).filter((p) => p !== "body" && p !== "query").join(".");
+        return field ? `${field}: ${d.msg}` : String(d.msg);
+      })
+      .join("; ");
+  }
+  return `The server answered ${status}`;
+}
+
+function qs(params?: Record<string, string | number | boolean | undefined | null>): string {
+  if (!params) return "";
+  const parts = Object.entries(params)
+    .filter(([, v]) => v !== undefined && v !== null && v !== "")
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`);
+  return parts.length ? `?${parts.join("&")}` : "";
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method,
+      headers: { "Content-Type": "application/json", "X-User-Id": String(currentUserId) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(0, "Cannot reach the backend. Is it running on port 8000?");
+  }
+  if (response.status === 204) return undefined as T;
+  let payload: unknown = null;
+  try {
+    payload = await response.json();
+  } catch {
+    /* an empty or non-JSON body */
+  }
+  if (!response.ok) throw new ApiError(response.status, describeError(payload, response.status));
+  return payload as T;
+}
+
+const get = <T>(path: string, params?: Record<string, string | number | boolean | undefined | null>) => request<T>("GET", path + qs(params));
+
+export const api = {
+  me: () => get<Me>("/api/me"),
+  entities: () => get<Entity[]>("/api/entities"),
+  patchEntity: (id: number, body: { capitalisation_threshold?: string | null; spine_ref?: string | null }) =>
+    request<Entity>("PATCH", `/api/entities/${id}`, body),
+
+  rules: (setCode: string, on: string) => get<RuleInfo[]>(`/api/rule-sets/${setCode}/rules`, { on }),
+
+  classes: (entityId: number) => get<AssetClass[]>("/api/asset-classes", { entity_id: entityId }),
+  createClass: (body: Record<string, unknown>) => request<AssetClass>("POST", "/api/asset-classes", body),
+
+  assets: (entityId: number) => get<Asset[]>("/api/assets", { entity_id: entityId }),
+  asset: (id: number) => get<Asset>(`/api/assets/${id}`),
+  registerAsset: (body: Record<string, unknown>) => request<Asset>("POST", "/api/assets", body),
+  putBasis: (assetId: number, basis: BasisName, body: Record<string, unknown>) =>
+    request<Basis>("PUT", `/api/assets/${assetId}/bases/${basis}`, body),
+  events: (assetId: number) => get<AssetEvent[]>(`/api/assets/${assetId}/events`),
+  postEvent: (assetId: number, body: Record<string, unknown>) => request<AssetEvent>("POST", `/api/assets/${assetId}/events`, body),
+  correctEvent: (eventId: number, body: Record<string, unknown>) => request<AssetEvent>("POST", `/api/events/${eventId}/correct`, body),
+
+  bookDepreciation: (entityId: number, fy: number) =>
+    get<EntityBook & { rows: BookRow[] }>("/api/book-depreciation", { entity_id: entityId, fy_start_year: fy }),
+
+  blocks: (entityId: number, taxYear: number) => get<Block[]>("/api/blocks", { entity_id: entityId, tax_year_start: taxYear }),
+  createBlock: (body: Record<string, unknown>) => request<Block>("POST", "/api/blocks", body),
+  computeBlock: (id: number) => request<BlockCompute>("POST", `/api/blocks/${id}/compute`),
+  drilldown: (id: number) => get<BlockCompute>(`/api/blocks/${id}/drilldown`),
+  recomputeYear: (entityId: number, taxYear: number) =>
+    request<EntityRecompute>("POST", `/api/blocks/recompute${qs({ entity_id: entityId, tax_year_start: taxYear })}`),
+
+  findings: (entityId: number, params?: { status?: string; finding_type?: string }) =>
+    get<Finding[]>("/api/findings", { entity_id: entityId, ...params }),
+  resolveFinding: (id: number, note: string) => request<Finding>("POST", `/api/findings/${id}/resolve`, { note }),
+
+  trialBalance: (entityId: number, fy: number) => get<TrialBalance>("/api/spine/trial-balance", { entity_id: entityId, fy_start_year: fy }),
+  mappings: (entityId: number) => get<Mapping[]>("/api/ledger-mappings", { entity_id: entityId }),
+  putMapping: (body: { entity_id: number; account_code: string; role: LedgerRole; asset_class_id: number | null; account_name?: string }) =>
+    request<Mapping>("PUT", "/api/ledger-mappings", body),
+  deleteMapping: (id: number) => request<void>("DELETE", `/api/ledger-mappings/${id}`),
+  runReconciliation: (body: { entity_id: number; fy_start_year: number; basis: BasisName }) =>
+    request<ReconRun>("POST", "/api/reconciliations/run", body),
+  reconRuns: (entityId: number, fy: number, basis: BasisName) =>
+    get<ReconRunSummary[]>("/api/reconciliations", { entity_id: entityId, fy_start_year: fy, basis }),
+  reconRun: (id: number) => get<ReconRun>(`/api/reconciliations/${id}`),
+};

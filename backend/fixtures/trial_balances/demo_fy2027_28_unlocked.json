@@ -1,0 +1,13 @@
+{
+  "entity_ref": "DEMO",
+  "period_start": "2027-04-01",
+  "period_end": "2028-03-31",
+  "snapshot_ref": "fixture:DEMO:FY2027-28:draft",
+  "locked": false,
+  "lines": [
+    {"account_code": "1001", "account_name": "Plant and Machinery - Cost", "group_name": "Property, Plant and Equipment",
+     "closing_balance": "1598000.00"},
+    {"account_code": "1002", "account_name": "Plant and Machinery - Accumulated Depreciation", "group_name": "Property, Plant and Equipment",
+     "closing_balance": "-500000.00"}
+  ]
+}

@@ -1,0 +1,308 @@
+// Shapes of the data the backend sends. Every amount is a STRING such as "4550000.00" - never a JavaScript number.
+
+export type Role = "preparer" | "reviewer" | "read_only";
+export type Category = "ppe" | "intangible" | "rou";
+export type BasisName = "schedule_ii" | "ind_as";
+
+export interface Me {
+  id: number;
+  email: string;
+  name: string;
+  role: Role;
+}
+
+export interface Entity {
+  id: number;
+  code: string;
+  name: string;
+  framework: string;
+  tax_regime: string;
+  caro_status: string;
+  financial_year_start_month: number;
+  depreciation_convention: string;
+  capitalisation_threshold: string | null;
+  spine_ref: string | null;
+}
+
+export interface AssetClass {
+  id: number;
+  entity_id: number;
+  code: string;
+  name: string;
+  asset_category: Category;
+  schedule_ii_class_code: string | null;
+  block_class_code: string | null;
+}
+
+export interface Basis {
+  id: number;
+  asset_id: number;
+  basis: BasisName;
+  method: string;
+  useful_life_years: string | null;
+  life_source: string;
+  life_justification: string | null;
+  residual: string;
+  residual_justification: string | null;
+  start_on: string | null;
+  version: number;
+}
+
+export type ComponentState = "not_assessed" | "componentised" | "assessed_not_significant";
+
+export interface Asset {
+  id: number;
+  entity_id: number;
+  code: string;
+  description: string;
+  asset_class_id: number;
+  asset_category: Category;
+  location: string | null;
+  quantity: string;
+  cost: string;
+  invoice_ref: string | null;
+  acquired_on: string | null;
+  available_for_use_on: string | null;
+  put_to_use_on: string | null;
+  disposed_on: string | null;
+  shift_type: string;
+  is_additional_dep_eligible: boolean;
+  schedule_ii_class_code: string | null;
+  block_class_code: string | null;
+  business_use_pct: string;
+  is_component: boolean;
+  component_state: ComponentState;
+  component_basis: string | null;
+  version: number;
+  bases: Basis[];
+  open_findings: number;
+}
+
+export interface YearLine {
+  fy_label: string;
+  opening_wdv: string;
+  additions: string;
+  charge: string;
+  disposals: string;
+  consideration: string | null;
+  book_gain_loss: string | null;
+  closing_wdv: string;
+  closing_cost: string;
+  closing_accumulated: string;
+  warnings: string[];
+}
+
+export interface BookRow {
+  asset_id: number;
+  asset_code: string;
+  basis: BasisName | null;
+  method: string | null;
+  line: YearLine | null;
+  error: string | null;
+}
+
+export interface EntityBook {
+  fy_label: string;
+  rows: BookRow[];
+  assets_with_errors: number;
+}
+
+export interface AssetEvent {
+  id: number;
+  asset_id: number;
+  event_type: string;
+  basis: string | null;
+  occurred_on: string;
+  available_for_use_on: string | null;
+  amount: string;
+  accumulated_depreciation: string | null;
+  tax_adjustment: string;
+  tax_adjustment_reason: string | null;
+  consideration: string | null;
+  supersedes_event_id: number | null;
+  correction_reason: string | null;
+  created_by: number | null;
+  is_effective: boolean;
+  superseded_by_event_id: number | null;
+}
+
+export interface RuleInfo {
+  set_code: string;
+  version_label: string;
+  version_citation: string;
+  effective_from: string;
+  effective_to: string | null;
+  class_code: string;
+  description: string | null;
+  rate_pct: string | null;
+  life_years: string | null;
+  citation: string;
+  appendix_ref: string | null;
+  verified: boolean;
+}
+
+export interface Block {
+  id: number;
+  entity_id: number;
+  block_class_code: string;
+  tax_year_start: number;
+  rate_pct: string;
+  rule_version_id: number;
+  opening_wdv: string;
+  additions_full: string;
+  additions_half: string;
+  deductions: string;
+  additional_dep: string;
+  additional_dep_brought_forward: string;
+  additional_dep_deferred: string;
+  depreciation: string | null;
+  normal_depreciation: string | null;
+  closing_wdv: string | null;
+  version: number;
+}
+
+export interface AdditionLine {
+  asset_id: number;
+  asset_code: string;
+  kind: string;
+  cost: string;
+  acquired_on: string | null;
+  put_to_use_on: string;
+  days_in_use: number;
+  bucket: "full" | "half" | "outside_year";
+  additional_eligible: boolean;
+  additional_current: string;
+  additional_deferred: string;
+}
+
+export interface DeductionLine {
+  asset_id: number;
+  asset_code: string;
+  occurred_on: string;
+  consideration: string;
+}
+
+export interface Figures {
+  rate_pct: string;
+  opening_wdv: string;
+  additions_full: string;
+  additions_half: string;
+  consideration_total: string;
+  deductions: string;
+  excess_consideration: string;
+  full_rate_pool: string;
+  half_rate_pool: string;
+  normal_depreciation_full: string;
+  normal_depreciation_half: string;
+  normal_depreciation: string;
+  additional_current: string;
+  additional_brought_forward: string;
+  additional_claimed: string;
+  additional_deferred: string;
+  depreciation: string;
+  closing_wdv: string;
+}
+
+export interface BlockCompute {
+  block: Block;
+  tax_year_label: string;
+  opening_source: "prior_year_closing" | "entered";
+  in_sync: boolean;
+  figures: Figures;
+  additions: AdditionLine[];
+  deductions: DeductionLine[];
+  not_yet_put_to_use: string[];
+  citations: Record<string, string>;
+  warnings: string[];
+}
+
+export interface EntityRecompute {
+  tax_year_label: string;
+  blocks: BlockCompute[];
+  errors: { block_id: number; block_class_code: string; error: string }[];
+  classes_without_block: Record<string, string[]>;
+  assets_without_block_class: string[];
+}
+
+export interface Finding {
+  id: number;
+  finding_type: string;
+  severity: "defect" | "warning";
+  status: "open" | "resolved";
+  subject_table: string;
+  subject_id: number;
+  message: string;
+  details: Record<string, string> | null;
+  created_at: string;
+  resolved_at: string | null;
+  resolution_kind: "fixed" | "explained" | null;
+  resolution_note: string | null;
+}
+
+export type LedgerRole = "gross_block" | "accumulated_depreciation" | "depreciation_expense" | "disposal_proceeds" | "cwip";
+
+export interface TbLine {
+  account_code: string;
+  account_name: string;
+  group_name: string;
+  closing_balance: string;
+  opening_balance: string | null;
+  period_debit: string | null;
+  period_credit: string | null;
+  mapped_role: LedgerRole | null;
+  mapped_class_code: string | null;
+}
+
+export interface TrialBalance {
+  source: string;
+  snapshot_ref: string;
+  entity_ref: string;
+  period_start: string;
+  period_end: string;
+  locked_at: string | null;
+  content_hash: string;
+  is_balanced: boolean;
+  lines: TbLine[];
+}
+
+export interface Mapping {
+  id: number;
+  entity_id: number;
+  account_code: string;
+  account_name: string | null;
+  role: LedgerRole;
+  asset_class_id: number | null;
+}
+
+export interface ReconLine {
+  id: number;
+  check_code: string;
+  asset_class_id: number | null;
+  subject_label: string;
+  line_item: string;
+  register_amount: string | null;
+  ledger_amount: string | null;
+  difference: string | null;
+  status: "matched" | "difference" | "flagged" | "unmapped" | "not_checked" | "explained";
+  message: string | null;
+  finding_id: number | null;
+  finding_status: string | null;
+  finding_resolution_kind: string | null;
+}
+
+export interface ReconRunSummary {
+  id: number;
+  fy_start_year: number;
+  basis: BasisName;
+  status: "clean" | "differences";
+  tb_source: string;
+  tb_snapshot_ref: string;
+  tb_content_hash: string;
+  differences_count: number;
+  created_at: string;
+}
+
+export interface ReconRun extends ReconRunSummary {
+  open_findings_now: number;
+  by_class: { asset_class_id: number | null; class_code: string; lines: ReconLine[] }[];
+}

@@ -1,0 +1,334 @@
+"""Books depreciation engine (Companies Act Schedule II and Ind AS 16 / AS 10).
+
+PURE: this module imports no database code and reads no settings. You give it plain numbers and dates; it gives back a
+year-by-year schedule. That makes every figure testable by hand.
+
+Conventions (each is a judgement call; see docs/BOOK_DEPRECIATION_CONVENTIONS.md for the reasoning):
+* Money is Decimal. Amounts are rounded to whole paise once per charge, half up (app.money).
+* Active days are counted INCLUSIVE of both ends: from the first day the asset is in use (or the financial year start,
+  if later) to the last day of the year (or the disposal date, if earlier). A charge for part of a year is
+  annual charge x active days / days in that financial year (365 or 366).
+* Straight line (SLM): annual charge = (cost - residual) / useful life. The charge never takes the carrying amount below
+  the residual value, so a cut-over asset is charged only on its REMAINING depreciable base (cost - residual -
+  accumulated depreciation).
+* Written down value (WDV): annual rate = 1 - (residual / cost) ^ (1 / life); charge = rate x carrying amount at the
+  start of the year (or cost, in the year of addition) x active days / days in the year; never below residual.
+* Shift multiplier (Schedule II Part C Note 6): the whole year's charge is multiplied (1.0 / 1.5 / 2.0). The caller decides
+  whether an asset is eligible; the engine only applies the multiplier it is given.
+* An improvement is a separate slice of cost, depreciated from its date. SLM: improvement / remaining life at that date
+  (life - years elapsed since the asset started). WDV: the asset's own WDV rate applied to the improvement.
+* A cut-over opening balance must be dated the FIRST day of a financial year. Years before it are not computed.
+* Disposal: depreciation runs up to and including the disposal date; carrying amount = cost - accumulated depreciation
+  at that moment; book gain/loss = consideration - carrying amount.
+* Revaluation, impairment and transfer are NOT modelled here (Pass 2). They are reported as warnings by the caller.
+"""
+from __future__ import annotations
+
+import datetime as dt
+from dataclasses import dataclass, field
+from decimal import Decimal, localcontext
+from typing import Literal
+
+from app.money import round_money
+
+ZERO = Decimal(0)
+DAYS_PER_YEAR = Decimal("365.25")  # only used to measure elapsed LIFE in years, never to pro-rate a charge
+
+
+class EngineError(ValueError):
+    """The inputs cannot be depreciated as given (the message says what to fix)."""
+
+
+# ----------------------------------------------------------------------------------------------- inputs ----------
+@dataclass(frozen=True)
+class BasisSpec:
+    method: Literal["straight_line", "written_down"]
+    useful_life_years: Decimal | None
+    residual: Decimal = ZERO  # amount, not percent
+    start_on: dt.date | None = None  # overrides the date depreciation starts
+    shift_multiplier: Decimal = Decimal("1")
+
+
+@dataclass(frozen=True)
+class OpeningSpec:
+    on: dt.date
+    cost: Decimal
+    accumulated: Decimal
+
+
+@dataclass(frozen=True)
+class Capitalisation:
+    on: dt.date
+    amount: Decimal
+    event_id: int | None = None
+
+
+@dataclass(frozen=True)
+class Disposal:
+    on: dt.date
+    consideration: Decimal | None = None
+
+
+@dataclass(frozen=True)
+class AssetBookInput:
+    opening: OpeningSpec | None = None
+    acquisition: Capitalisation | None = None
+    in_service_on: dt.date | None = None  # when the acquired asset became available for use (None = not yet in use)
+    historic_start_on: dt.date | None = None  # cut-over assets: when depreciation originally began
+    improvements: tuple[Capitalisation, ...] = ()
+    disposal: Disposal | None = None
+    warnings: tuple[str, ...] = ()  # carried through to every line (e.g. events this engine does not model)
+
+
+# ----------------------------------------------------------------------------------------------- output -----------
+@dataclass(frozen=True)
+class YearLine:
+    fy_start_year: int
+    fy_label: str
+    fy_start: dt.date
+    fy_end: dt.date
+    days_in_year: int
+    opening_cost: Decimal
+    opening_accumulated: Decimal
+    opening_wdv: Decimal  # carrying amount (net block) at the start of the year
+    additions: Decimal  # cost capitalised in the year (acquisition and improvements)
+    charge: Decimal  # depreciation for the year, including the part up to a disposal date
+    disposals: Decimal  # carrying amount derecognised, AFTER charging depreciation up to the disposal date
+    consideration: Decimal | None
+    book_gain_loss: Decimal | None  # consideration - disposals; None when there is no disposal or no consideration
+    closing_wdv: Decimal
+    disposal_cost: Decimal
+    disposal_accumulated: Decimal
+    closing_cost: Decimal
+    closing_accumulated: Decimal
+    warnings: tuple[str, ...] = ()
+
+
+# ----------------------------------------------------------------------------------------------- dates ------------
+def fy_bounds(fy_start_year: int, start_month: int = 4) -> tuple[dt.date, dt.date]:
+    """Financial year 2026 (starting April) runs 2026-04-01 to 2027-03-31."""
+    start = dt.date(fy_start_year, start_month, 1)
+    if start_month == 1:
+        return start, dt.date(fy_start_year, 12, 31)
+    return start, dt.date(fy_start_year + 1, start_month, 1) - dt.timedelta(days=1)
+
+
+def fy_year_of(day: dt.date, start_month: int = 4) -> int:
+    return day.year if day.month >= start_month else day.year - 1
+
+
+def fy_label(fy_start_year: int, start_month: int = 4) -> str:
+    return f"{fy_start_year}-{str(fy_start_year + 1)[-2:]}" if start_month > 1 else str(fy_start_year)
+
+
+def active_days(start: dt.date | None, end: dt.date, window_start: dt.date, window_end: dt.date) -> int:
+    """Inclusive count of days in [max(start, window_start), min(end, window_end)]. Zero if the asset is not in use."""
+    if start is None:
+        return 0
+    first, last = max(start, window_start), min(end, window_end)
+    return max(0, (last - first).days + 1)
+
+
+def years_between(earlier: dt.date, later: dt.date) -> Decimal:
+    return Decimal((later - earlier).days) / DAYS_PER_YEAR
+
+
+# ----------------------------------------------------------------------------------------------- internals --------
+class _Slice:
+    """One slice of cost (the original cost, or one improvement) depreciated on its own."""
+
+    __slots__ = ("kind", "cost", "accumulated", "floor", "depr_start", "annual", "rate")
+
+    def __init__(self, kind, cost, accumulated, floor, depr_start, annual, rate):
+        self.kind, self.cost, self.accumulated, self.floor = kind, cost, accumulated, floor
+        self.depr_start, self.annual, self.rate = depr_start, annual, rate
+
+    @property
+    def carrying(self) -> Decimal:
+        return self.cost - self.accumulated
+
+
+def _wdv_rate(cost: Decimal, residual: Decimal, life: Decimal) -> Decimal:
+    if residual <= ZERO:
+        raise EngineError("The written down value method needs a residual value above zero (it can never reach exactly zero)")
+    if cost <= ZERO or residual >= cost:
+        raise EngineError("For the written down value method the residual value must be below the cost")
+    with localcontext() as ctx:
+        ctx.prec = 40
+        return Decimal(1) - (residual / cost) ** (Decimal(1) / life)
+
+
+def _validate(spec: BasisSpec, asset: AssetBookInput, start_month: int) -> None:
+    if spec.method not in ("straight_line", "written_down"):
+        raise EngineError(f"Unknown method {spec.method!r}")
+    if spec.useful_life_years is None or spec.useful_life_years <= ZERO:
+        raise EngineError("A useful life greater than zero is required to compute depreciation")
+    if spec.residual < ZERO or spec.shift_multiplier <= ZERO:
+        raise EngineError("Residual value cannot be negative and the shift multiplier must be positive")
+    if asset.opening and asset.acquisition:
+        raise EngineError("An asset cannot have both an opening balance and an acquisition on the same basis")
+    if asset.improvements and not (asset.opening or asset.acquisition):
+        raise EngineError("An improvement needs an acquisition or an opening balance to improve")
+    if asset.opening:
+        start, _ = fy_bounds(fy_year_of(asset.opening.on, start_month), start_month)
+        if asset.opening.on != start:
+            raise EngineError(f"An opening balance must be dated the first day of a financial year ({start}), not {asset.opening.on}")
+        if asset.opening.cost < ZERO or asset.opening.accumulated < ZERO or asset.opening.accumulated > asset.opening.cost:
+            raise EngineError("Opening accumulated depreciation must be between zero and the opening cost")
+    if asset.disposal:
+        for item in asset.improvements:
+            if item.on > asset.disposal.on:
+                raise EngineError(f"An improvement dated {item.on} is after the disposal date {asset.disposal.on}")
+        if asset.acquisition and asset.disposal.on < asset.acquisition.on:
+            raise EngineError("The disposal date is before the acquisition date")
+    if spec.method == "written_down":
+        main_cost = asset.opening.cost if asset.opening else (asset.acquisition.amount if asset.acquisition else None)
+        if main_cost is not None:
+            _wdv_rate(main_cost, spec.residual, spec.useful_life_years)
+
+
+# ----------------------------------------------------------------------------------------------- the schedule -----
+def compute_book_schedule(
+    spec: BasisSpec, asset: AssetBookInput, *, to_fy_year: int, fy_start_month: int = 4,
+) -> list[YearLine]:
+    """Year-by-year schedule from the asset's first financial year up to and including `to_fy_year`.
+
+    If the target year is before the asset's first event, a single all-zero line for that year is returned.
+    """
+    _validate(spec, asset, fy_start_month)
+    life = spec.useful_life_years
+    assert life is not None
+    first_dates = [d for d in (asset.opening and asset.opening.on, asset.acquisition and asset.acquisition.on,
+                               *(i.on for i in asset.improvements)) if d]
+
+    def zero_line(fy: int, *notes: str) -> YearLine:
+        start, end = fy_bounds(fy, fy_start_month)
+        return YearLine(fy, fy_label(fy, fy_start_month), start, end, (end - start).days + 1, ZERO, ZERO, ZERO, ZERO, ZERO,
+                        ZERO, None, None, ZERO, ZERO, ZERO, ZERO, ZERO, asset.warnings + notes)
+
+    if not first_dates:
+        return [zero_line(to_fy_year, "NOTHING_CAPITALISED")]
+    first_fy = fy_year_of(min(first_dates), fy_start_month)
+    if to_fy_year < first_fy:
+        return [zero_line(to_fy_year, "BEFORE_FIRST_EVENT")]
+
+    # The date the original cost began to depreciate, used to measure how much of the life an improvement has left.
+    if asset.opening:
+        main_start = spec.start_on or asset.historic_start_on
+    else:
+        main_start = spec.start_on or asset.in_service_on
+
+    slices: list[_Slice] = []
+    main_cost: Decimal | None = None
+    wdv_rate: Decimal | None = None
+    disposed = False
+    lines: list[YearLine] = []
+
+    def new_main(cost: Decimal, accumulated: Decimal, depr_start: dt.date | None) -> _Slice:
+        nonlocal main_cost, wdv_rate
+        main_cost = cost
+        floor = min(spec.residual, cost)
+        if spec.method == "written_down":
+            wdv_rate = _wdv_rate(cost, spec.residual, life)
+            annual = ZERO
+        else:
+            annual = (cost - floor) / life
+        return _Slice("main", cost, accumulated, floor, depr_start, annual, wdv_rate)
+
+    def new_improvement(item: Capitalisation) -> _Slice:
+        if spec.method == "written_down":
+            return _Slice("improvement", item.amount, ZERO, ZERO, item.on, ZERO, wdv_rate)
+        if main_start is None and asset.acquisition is None:
+            raise EngineError("An improvement on a cut-over asset needs a start date (basis start_on or the asset's put-to-use date)")
+        elapsed = max(ZERO, years_between(main_start, item.on)) if main_start else ZERO
+        remaining = life - elapsed
+        if remaining <= ZERO:
+            raise EngineError(
+                f"The improvement dated {item.on} falls after the end of the useful life ({life} years from {main_start}). "
+                "Record a revised useful life before depreciating it.")
+        return _Slice("improvement", item.amount, ZERO, ZERO, item.on, item.amount / remaining, None)
+
+    for fy in range(first_fy, to_fy_year + 1):
+        fy_start, fy_end = fy_bounds(fy, fy_start_month)
+        year_days = (fy_end - fy_start).days + 1
+
+        if disposed:
+            lines.append(zero_line(fy, "DISPOSED_EARLIER"))
+            continue
+
+        if asset.opening and asset.opening.on == fy_start:
+            slices.append(new_main(asset.opening.cost, asset.opening.accumulated, fy_start))
+
+        opening_cost = sum((s.cost for s in slices), ZERO)
+        opening_acc = sum((s.accumulated for s in slices), ZERO)
+        opening_wdv = opening_cost - opening_acc
+
+        additions = ZERO
+        start_carrying: dict[int, Decimal] = {}  # carrying amount at the start of the year, per slice
+        for s in slices:
+            start_carrying[id(s)] = s.carrying
+        if asset.acquisition and fy_start <= asset.acquisition.on <= fy_end:
+            in_use = spec.start_on or asset.in_service_on
+            s = new_main(asset.acquisition.amount, ZERO, in_use)
+            slices.append(s)
+            start_carrying[id(s)] = s.cost
+            additions += s.cost
+        for item in sorted(asset.improvements, key=lambda i: i.on):
+            if fy_start <= item.on <= fy_end:
+                s = new_improvement(item)
+                slices.append(s)
+                start_carrying[id(s)] = s.cost
+                additions += s.cost
+
+        disposal_in_year = asset.disposal if asset.disposal and fy_start <= asset.disposal.on <= fy_end else None
+        window_end = disposal_in_year.on if disposal_in_year else fy_end
+
+        charge_total = ZERO
+        for s in slices:
+            days = active_days(s.depr_start, window_end, fy_start, window_end)
+            if days == 0:
+                continue
+            fraction = Decimal(days) / Decimal(year_days)
+            if spec.method == "straight_line":
+                raw = s.annual * fraction
+            else:
+                raw = (s.rate or ZERO) * start_carrying[id(s)] * fraction
+            raw *= spec.shift_multiplier
+            room = s.cost - s.floor - s.accumulated  # what may still be depreciated before the residual floor
+            amount = round_money(min(raw, room)) if room > ZERO else ZERO
+            s.accumulated += amount
+            charge_total += amount
+
+        disposal_cost = disposal_acc = disposals = ZERO
+        gain: Decimal | None = None
+        consideration: Decimal | None = None
+        notes: list[str] = []
+        if disposal_in_year:
+            disposal_cost = sum((s.cost for s in slices), ZERO)
+            disposal_acc = sum((s.accumulated for s in slices), ZERO)
+            disposals = disposal_cost - disposal_acc
+            consideration = disposal_in_year.consideration
+            if consideration is None:
+                notes.append("DISPOSAL_WITHOUT_CONSIDERATION")
+            else:
+                gain = round_money(consideration - disposals)
+            slices = []
+            disposed = True
+
+        closing_cost = sum((s.cost for s in slices), ZERO)
+        closing_acc = sum((s.accumulated for s in slices), ZERO)
+        closing_wdv = closing_cost - closing_acc
+        if any(s.accumulated + s.floor >= s.cost for s in slices if s.kind == "main") and not disposal_in_year:
+            notes.append("AT_RESIDUAL_FLOOR")
+
+        lines.append(YearLine(
+            fy, fy_label(fy, fy_start_month), fy_start, fy_end, year_days, opening_cost, opening_acc, opening_wdv, additions,
+            charge_total, disposals, consideration, gain, closing_wdv, disposal_cost, disposal_acc, closing_cost, closing_acc,
+            asset.warnings + tuple(notes),
+        ))
+    return lines
+
+
+def book_gain_loss(consideration: Decimal, carrying_amount: Decimal) -> Decimal:
+    """Gain (positive) or loss (negative) on disposal: consideration - carrying amount."""
+    return round_money(consideration - carrying_amount)

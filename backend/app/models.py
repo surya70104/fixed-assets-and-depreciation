@@ -1,0 +1,521 @@
+"""Database tables (Stages 1-3).
+
+Design rules worth knowing:
+* ONE `asset` table holds tangible assets (PPE), intangibles and right-of-use assets. The `asset_category` column
+  says which. It must match the asset's class (enforced by a composite foreign key).
+* The asset carries NO tax written-down value. Tax depreciation lives on the `block` (computed in Stage 5). An asset
+  only POINTS at its block through `block_class_code`; the block row for a tax year is found by (entity, class, year).
+* The 180-day test is never stored. The asset keeps the DATES (acquired_on, put_to_use_on, disposed_on); the test is
+  worked out from them whenever it is needed, so correcting a date in March simply changes the answer.
+* `asset_event` is append-only (a database trigger refuses UPDATE and DELETE). A correction is a NEW event that supersedes
+  an earlier one. The dates on the asset are derived from the effective (not superseded) events.
+  Cut-over balances are `opening_balance` events, so clients can start part-way through an asset's life.
+* `finding` is where the system raises defects (e.g. a non-standard useful life with no justification) instead of
+  accepting them silently.
+* Every core table carries entity_id, created_by, created_at and version (version goes up by one on every update,
+  by a database trigger).
+* Text columns with a fixed set of values use CHECK constraints (simple, visible in the database).
+"""
+from __future__ import annotations
+
+import datetime as dt
+from decimal import Decimal
+from typing import Any
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    FetchedValue,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    MetaData,
+    Numeric,
+    SmallInteger,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB, ExcludeConstraint
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+NAMING_CONVENTION = {
+    "ix": "ix_%(column_0_label)s",
+    "uq": "uq_%(table_name)s_%(column_0_name)s",
+    "ck": "ck_%(table_name)s_%(constraint_name)s",
+    "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
+    "pk": "pk_%(table_name)s",
+}
+
+FRAMEWORKS = ("ind_as", "as", "voluntary_ind_as")
+TAX_REGIMES = ("normal", "concessional")
+CARO_STATUSES = ("applicable", "exempt", "not_assessed")
+CONVENTIONS = ("exact_days", "monthly", "quarterly")
+ROLES = ("preparer", "reviewer", "read_only")
+ASSET_CATEGORIES = ("ppe", "intangible", "rou")
+SHIFT_TYPES = ("single", "double", "triple")
+COMPONENT_STATES = ("not_assessed", "componentised", "assessed_not_significant")
+BASES = ("schedule_ii", "ind_as")
+METHODS = ("straight_line", "written_down")
+LIFE_SOURCES = ("schedule_ii_standard", "custom", "regulator_notified")
+EVENT_TYPES = ("opening_balance", "acquire", "commission", "improve", "revalue", "impair", "transfer", "dispose")
+FINDING_SEVERITIES = ("defect", "warning")
+FINDING_STATUSES = ("open", "resolved")
+RESOLUTION_KINDS = ("fixed", "explained")
+LEDGER_ROLES = ("gross_block", "accumulated_depreciation", "depreciation_expense", "disposal_proceeds", "cwip")
+RECON_STATUSES = ("clean", "differences")
+RECON_LINE_STATUSES = ("matched", "difference", "flagged", "unmapped", "not_checked", "explained")
+RULE_KINDS = ("schedule_ii_life", "tax_rate", "other")
+
+
+def _in(column: str, values: tuple[str, ...]) -> str:
+    quoted = ", ".join(f"'{v}'" for v in values)
+    return f"{column} IN ({quoted})"
+
+
+class Base(DeclarativeBase):
+    metadata = MetaData(naming_convention=NAMING_CONVENTION)
+
+
+Money = Numeric(18, 2)
+PK = BigInteger().with_variant(BigInteger(), "postgresql")
+
+
+class Entity(Base):
+    """A company (or other reporting entity) whose assets we keep."""
+
+    __tablename__ = "entity"
+    __table_args__ = (
+        CheckConstraint(_in("framework", FRAMEWORKS), name="framework"),
+        CheckConstraint(_in("tax_regime", TAX_REGIMES), name="tax_regime"),
+        CheckConstraint(_in("caro_status", CARO_STATUSES), name="caro_status"),
+        CheckConstraint(_in("depreciation_convention", CONVENTIONS), name="depreciation_convention"),
+        CheckConstraint("financial_year_start_month BETWEEN 1 AND 12", name="fy_month"),
+        CheckConstraint("capitalisation_threshold IS NULL OR capitalisation_threshold >= 0", name="capitalisation_threshold"),
+    )
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(40), unique=True)
+    name: Mapped[str] = mapped_column(Text)
+    framework: Mapped[str] = mapped_column(String(20))  # which accounting standards the client uses (Q7)
+    tax_regime: Mapped[str] = mapped_column(String(20), server_default="normal")  # 40% cap applies to concessional (N20)
+    caro_status: Mapped[str] = mapped_column(String(20), server_default="not_assessed")  # Q10
+    caro_basis: Mapped[str | None] = mapped_column(Text)
+    financial_year_start_month: Mapped[int] = mapped_column(SmallInteger, server_default="4")  # Q18
+    depreciation_convention: Mapped[str] = mapped_column(String(20), server_default="exact_days")  # Q6
+    capitalisation_threshold: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))  # additions below this are flagged (Stage 6)
+    spine_ref: Mapped[str | None] = mapped_column(String(200))  # how the Financial Spine names this entity (its client name)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AppUser(Base):
+    __tablename__ = "app_user"
+    __table_args__ = (CheckConstraint(_in("role", ROLES), name="role"),)
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    email: Mapped[str] = mapped_column(String(254), unique=True)
+    name: Mapped[str] = mapped_column(Text)
+    role: Mapped[str] = mapped_column(String(20))
+    is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class EntityMember(Base):
+    """Which users may work on which entity (multi-entity from day one, Q17)."""
+
+    __tablename__ = "entity_member"
+
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("app_user.id"), primary_key=True)
+
+
+class AssetClass(Base):
+    __tablename__ = "asset_class"
+    __table_args__ = (
+        CheckConstraint(_in("asset_category", ASSET_CATEGORIES), name="asset_category"),
+        UniqueConstraint("entity_id", "code"),
+        # lets `asset` prove that its category matches its class
+        UniqueConstraint("id", "entity_id", "asset_category", name="uq_asset_class_id_entity_category"),
+    )
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"))
+    code: Mapped[str] = mapped_column(String(40))
+    name: Mapped[str] = mapped_column(Text)
+    asset_category: Mapped[str] = mapped_column(String(24))
+    # Defaults copied onto each new asset of this class (they point INTO the rule library; they hold no values):
+    schedule_ii_class_code: Mapped[str | None] = mapped_column(String(60))  # e.g. PM_GENERAL
+    block_class_code: Mapped[str | None] = mapped_column(String(60))  # e.g. PM_GENERAL (the income-tax block)
+
+
+class Asset(Base):
+    """One row per asset - PPE, intangible or right-of-use. There is deliberately no tax value column here."""
+
+    __mapper_args__ = {"eager_defaults": True}
+    __tablename__ = "asset"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["asset_class_id", "entity_id", "asset_category"],
+            ["asset_class.id", "asset_class.entity_id", "asset_class.asset_category"],
+            name="fk_asset_class_matches_category",
+        ),
+        UniqueConstraint("entity_id", "code"),
+        UniqueConstraint("id", "entity_id", name="uq_asset_id_entity"),
+        CheckConstraint(_in("asset_category", ASSET_CATEGORIES), name="asset_category"),
+        CheckConstraint(_in("shift_type", SHIFT_TYPES), name="shift_type"),
+        CheckConstraint(_in("component_state", COMPONENT_STATES), name="component_state"),
+        CheckConstraint("quantity > 0", name="quantity_positive"),
+        CheckConstraint("cost >= 0", name="cost_not_negative"),
+        CheckConstraint("business_use_pct BETWEEN 0 AND 100", name="business_use_pct"),
+        CheckConstraint("NOT is_component OR parent_asset_id IS NOT NULL", name="component_has_parent"),
+        CheckConstraint(
+            "component_state <> 'assessed_not_significant' OR length(trim(coalesce(component_basis, ''))) > 0",
+            name="not_significant_needs_basis",
+        ),
+        CheckConstraint("disposed_on IS NULL OR acquired_on IS NULL OR disposed_on >= acquired_on", name="dates_order"),
+        CheckConstraint("put_to_use_on IS NULL OR acquired_on IS NULL OR put_to_use_on >= acquired_on", name="put_to_use_after_acquired"),
+        Index("ix_asset_entity_class", "entity_id", "asset_class_id"),
+    )
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"))
+    code: Mapped[str] = mapped_column(String(60))
+    description: Mapped[str] = mapped_column(Text)
+    asset_class_id: Mapped[int] = mapped_column(BigInteger)
+    asset_category: Mapped[str] = mapped_column(String(24))  # ppe | intangible | rou
+    location: Mapped[str | None] = mapped_column(Text)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(18, 3), server_default="1")
+    parent_asset_id: Mapped[int | None] = mapped_column(ForeignKey("asset.id"))
+    is_component: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    invoice_ref: Mapped[str | None] = mapped_column(Text)
+    # DATES, never a yes/no for the 180-day test (business rule 3). They are kept in step with the effective events.
+    acquired_on: Mapped[dt.date | None] = mapped_column(Date)
+    available_for_use_on: Mapped[dt.date | None] = mapped_column(Date)  # books: depreciation starts here
+    put_to_use_on: Mapped[dt.date | None] = mapped_column(Date)  # tax: the 180-day test reads this date
+    disposed_on: Mapped[dt.date | None] = mapped_column(Date)
+    cost: Mapped[Decimal] = mapped_column(Money, server_default="0")
+    shift_type: Mapped[str] = mapped_column(String(10), server_default="single")  # Schedule II Part C Note 6
+    is_additional_dep_eligible: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))  # s.33(8) conditions met?
+    schedule_ii_class_code: Mapped[str | None] = mapped_column(String(60))  # which Schedule II line the life is compared to
+    block_class_code: Mapped[str | None] = mapped_column(String(60))  # the asset's link to its income-tax block
+    business_use_pct: Mapped[Decimal] = mapped_column(Numeric(5, 2), server_default="100")  # N19
+    component_state: Mapped[str] = mapped_column(String(30), server_default="not_assessed")
+    component_basis: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    version: Mapped[int] = mapped_column(Integer, server_default="1", server_onupdate=FetchedValue())
+
+
+class AssetBasis(Base):
+    """How one asset is written down on one books basis (Schedule II or Ind AS). Tax is NOT here - it is on the block."""
+
+    __mapper_args__ = {"eager_defaults": True}
+    __tablename__ = "asset_basis"
+    __table_args__ = (
+        ForeignKeyConstraint(["asset_id", "entity_id"], ["asset.id", "asset.entity_id"], name="fk_asset_basis_asset_entity"),
+        CheckConstraint(_in("basis", BASES), name="basis"),
+        CheckConstraint(_in("method", METHODS), name="method"),
+        CheckConstraint(_in("life_source", LIFE_SOURCES), name="life_source"),
+        CheckConstraint("useful_life_years IS NULL OR useful_life_years > 0", name="life_positive"),
+        CheckConstraint("residual >= 0", name="residual_not_negative"),
+        UniqueConstraint("asset_id", "basis"),
+    )
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"))
+    asset_id: Mapped[int] = mapped_column(BigInteger)
+    basis: Mapped[str] = mapped_column(String(20))
+    method: Mapped[str] = mapped_column(String(20))
+    useful_life_years: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
+    life_source: Mapped[str] = mapped_column(String(30), server_default="custom")
+    life_justification: Mapped[str | None] = mapped_column(Text)  # empty on a non-standard life is a reported defect (Q8)
+    residual: Mapped[Decimal] = mapped_column(Money, server_default="0")
+    residual_justification: Mapped[str | None] = mapped_column(Text)
+    start_on: Mapped[dt.date | None] = mapped_column(Date)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    version: Mapped[int] = mapped_column(Integer, server_default="1", server_onupdate=FetchedValue())
+
+
+class AssetEvent(Base):
+    """Everything that happens to an asset. Append-only: a correction is a new row that supersedes the row it replaces."""
+
+    __tablename__ = "asset_event"
+    __table_args__ = (
+        ForeignKeyConstraint(["asset_id", "entity_id"], ["asset.id", "asset.entity_id"], name="fk_asset_event_asset_entity"),
+        CheckConstraint(_in("event_type", EVENT_TYPES), name="event_type"),
+        CheckConstraint("basis IS NULL OR " + _in("basis", BASES), name="basis"),
+        CheckConstraint(
+            "event_type <> 'opening_balance' OR (basis IS NOT NULL AND accumulated_depreciation IS NOT NULL)",
+            name="opening_needs_basis_and_accumulated",
+        ),
+        CheckConstraint(
+            "event_type = 'opening_balance' OR accumulated_depreciation IS NULL",
+            name="accumulated_only_on_opening",
+        ),
+        CheckConstraint("accumulated_depreciation IS NULL OR accumulated_depreciation >= 0", name="accumulated_not_negative"),
+        CheckConstraint(
+            "supersedes_event_id IS NULL OR length(trim(coalesce(correction_reason, ''))) > 0",
+            name="correction_needs_reason",
+        ),
+        # An event can be replaced by at most one correction (a chain of corrections is allowed: correct the correction).
+        Index("ux_asset_event_supersedes", "supersedes_event_id", unique=True),
+        Index("ix_asset_event_asset_date", "asset_id", "occurred_on"),
+    )
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"))
+    asset_id: Mapped[int] = mapped_column(BigInteger)
+    event_type: Mapped[str] = mapped_column(String(20))
+    basis: Mapped[str | None] = mapped_column(String(20))  # required for `opening_balance`, recorded once per basis
+    occurred_on: Mapped[dt.date] = mapped_column(Date)  # for `commission` this IS the put-to-use date
+    available_for_use_on: Mapped[dt.date | None] = mapped_column(Date)  # `commission` only; books date, defaults to occurred_on
+    amount: Mapped[Decimal] = mapped_column(Money, server_default="0")  # the book amount (cost, improvement, revalued amount...)
+    accumulated_depreciation: Mapped[Decimal | None] = mapped_column(Money)  # `opening_balance` events only
+    tax_adjustment: Mapped[Decimal] = mapped_column(Money, server_default="0")  # N22: tax actual cost differs from book cost
+    tax_adjustment_reason: Mapped[str | None] = mapped_column(Text)
+    consideration: Mapped[Decimal | None] = mapped_column(Money)  # sale proceeds on dispose/transfer
+    valuer: Mapped[str | None] = mapped_column(Text)
+    valuer_registration: Mapped[str | None] = mapped_column(Text)
+    evidence: Mapped[str | None] = mapped_column(Text)
+    supersedes_event_id: Mapped[int | None] = mapped_column(ForeignKey("asset_event.id"))
+    correction_reason: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    version: Mapped[int] = mapped_column(Integer, server_default="1", server_onupdate=FetchedValue())
+
+
+class Block(Base):
+    """One income-tax block of assets for one tax year (the spec's `block` table).
+
+    Stage 3 stores the block and its opening figures. The computed columns (additions split, deductions, depreciation,
+    closing WDV) are filled by the section 33 engine in Stage 5; until then `depreciation` and `closing_wdv` are NULL
+    meaning 'not computed'. The tax written-down value lives HERE and nowhere else.
+    """
+
+    __mapper_args__ = {"eager_defaults": True}
+    __tablename__ = "block"
+    __table_args__ = (
+        UniqueConstraint("entity_id", "block_class_code", "tax_year_start"),
+        CheckConstraint("tax_year_start BETWEEN 1990 AND 2200", name="tax_year_range"),
+        CheckConstraint("rate_pct BETWEEN 0 AND 100", name="rate_range"),
+        CheckConstraint(
+            "opening_wdv >= 0 AND additions_full >= 0 AND additions_half >= 0 AND deductions >= 0 AND additional_dep >= 0 "
+            "AND additional_dep_deferred >= 0 AND additional_dep_brought_forward >= 0",
+            name="amounts_not_negative",
+        ),
+        CheckConstraint("closing_wdv IS NULL OR closing_wdv >= 0", name="closing_not_negative"),
+    )
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"))
+    block_class_code: Mapped[str] = mapped_column(String(60))
+    tax_year_start: Mapped[int] = mapped_column(SmallInteger)  # 2026 means tax year 2026-27 (1 Apr 2026 - 31 Mar 2027)
+    rate_pct: Mapped[Decimal] = mapped_column(Numeric(7, 4))  # copied from the rule edition that applies to that year
+    rule_version_id: Mapped[int] = mapped_column(ForeignKey("rule_version.id"))  # which edition of the rates was used
+    opening_wdv: Mapped[Decimal] = mapped_column(Money, server_default="0")
+    additions_full: Mapped[Decimal] = mapped_column(Money, server_default="0")  # put to use 180 days or more (Stage 5)
+    additions_half: Mapped[Decimal] = mapped_column(Money, server_default="0")  # put to use under 180 days (Stage 5)
+    deductions: Mapped[Decimal] = mapped_column(Money, server_default="0")  # consideration received on sales (Stage 5)
+    additional_dep: Mapped[Decimal] = mapped_column(Money, server_default="0")  # additional depreciation claimed this year
+    additional_dep_brought_forward: Mapped[Decimal] = mapped_column(Money, server_default="0")  # 2nd 10% from last year
+    additional_dep_deferred: Mapped[Decimal] = mapped_column(Money, server_default="0")  # 2nd 10% carried to next year
+    depreciation: Mapped[Decimal | None] = mapped_column(Money)  # NULL until computed
+    closing_wdv: Mapped[Decimal | None] = mapped_column(Money)  # NULL until computed
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    version: Mapped[int] = mapped_column(Integer, server_default="1", server_onupdate=FetchedValue())
+
+
+class Finding(Base):
+    """A defect or warning the system raised, kept until the cause is fixed (then marked resolved - never deleted)."""
+
+    __mapper_args__ = {"eager_defaults": True}
+    __tablename__ = "finding"
+    __table_args__ = (
+        CheckConstraint(_in("severity", FINDING_SEVERITIES), name="severity"),
+        CheckConstraint(_in("status", FINDING_STATUSES), name="status"),
+        CheckConstraint("resolution_kind IS NULL OR " + _in("resolution_kind", RESOLUTION_KINDS), name="resolution_kind"),
+        # The same problem is only ever open once; when it is fixed and later returns, a new row is raised.
+        Index("ux_finding_open_fingerprint", "entity_id", "fingerprint", unique=True, postgresql_where=text("status = 'open'")),
+        Index("ix_finding_entity_status", "entity_id", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"))
+    finding_type: Mapped[str] = mapped_column(String(60))
+    severity: Mapped[str] = mapped_column(String(10))
+    status: Mapped[str] = mapped_column(String(10), server_default="open")
+    subject_table: Mapped[str] = mapped_column(String(40))
+    subject_id: Mapped[int] = mapped_column(BigInteger)
+    message: Mapped[str] = mapped_column(Text)
+    details: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    fingerprint: Mapped[str] = mapped_column(String(200))
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    resolved_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    resolution_kind: Mapped[str | None] = mapped_column(String(10))  # fixed (cause removed) | explained (a person wrote why)
+    resolution_note: Mapped[str | None] = mapped_column(Text)
+    resolved_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    version: Mapped[int] = mapped_column(Integer, server_default="1", server_onupdate=FetchedValue())
+
+
+class RuleSet(Base):
+    """A family of rules, e.g. 'income-tax block rates' or 'Schedule II lives'. Empty until Stage 2."""
+
+    __tablename__ = "rule_set"
+    __table_args__ = (CheckConstraint(_in("kind", RULE_KINDS), name="kind"),)
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    code: Mapped[str] = mapped_column(String(60), unique=True)
+    kind: Mapped[str] = mapped_column(String(30))
+    description: Mapped[str | None] = mapped_column(Text)
+
+
+class RuleVersion(Base):
+    """A dated edition of a rule set. Never edited in place; a new law means a new version."""
+
+    __tablename__ = "rule_version"
+    __table_args__ = (
+        UniqueConstraint("rule_set_id", "version_label"),
+        CheckConstraint("effective_to IS NULL OR effective_to > effective_from", name="dates_order"),
+        # Two versions of the same rule set may never cover the same day, so a date always finds exactly one version.
+        ExcludeConstraint(
+            ("rule_set_id", "="),
+            (text("daterange(effective_from, effective_to, '[]')"), "&&"),
+            using="gist",
+            name="ex_rule_version_no_overlap",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    rule_set_id: Mapped[int] = mapped_column(ForeignKey("rule_set.id"))
+    version_label: Mapped[str] = mapped_column(String(60))
+    effective_from: Mapped[dt.date] = mapped_column(Date)
+    effective_to: Mapped[dt.date | None] = mapped_column(Date)
+    citation: Mapped[str] = mapped_column(Text)
+    source_url: Mapped[str | None] = mapped_column(Text)
+    verified_by: Mapped[str | None] = mapped_column(Text)  # the CA who checked the numbers against the gazette (action A3)
+    verified_on: Mapped[dt.date | None] = mapped_column(Date)
+    # A version is a draft until sealed. Only sealed versions are used by lookups, and a sealed version accepts no new rules.
+    sealed_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RateRule(Base):
+    __tablename__ = "rate_rule"
+    __table_args__ = (
+        CheckConstraint("rate_pct IS NULL OR rate_pct BETWEEN 0 AND 100", name="rate_range"),
+        CheckConstraint("life_years IS NULL OR life_years > 0", name="life_positive"),
+        UniqueConstraint("rule_version_id", "class_code"),
+    )
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    rule_version_id: Mapped[int] = mapped_column(ForeignKey("rule_version.id"))
+    class_code: Mapped[str] = mapped_column(String(60))
+    description: Mapped[str | None] = mapped_column(Text)
+    rate_pct: Mapped[Decimal | None] = mapped_column(Numeric(7, 4))
+    life_years: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
+    conditions: Mapped[dict[str, Any] | None] = mapped_column(JSONB)  # e.g. acquisition-date window (N21)
+    citation: Mapped[str] = mapped_column(Text)
+    appendix_ref: Mapped[str | None] = mapped_column(Text)
+
+
+class AuditLog(Base):
+    """Who changed what and when. Filled by database triggers; nobody can edit or delete a row (also a trigger)."""
+
+    __tablename__ = "audit_log"
+    __table_args__ = (Index("ix_audit_log_table_row", "table_name", "row_id"),)
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    occurred_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    user_id: Mapped[int | None] = mapped_column(BigInteger)
+    table_name: Mapped[str] = mapped_column(String(63))
+    row_id: Mapped[str | None] = mapped_column(String(40))
+    action: Mapped[str] = mapped_column(String(6))
+    old_data: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    new_data: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+
+
+class LedgerMapping(Base):
+    """Links one Trial Balance account (by its code in the Financial Spine) to a role and, usually, an asset class."""
+
+    __tablename__ = "ledger_mapping"
+    __mapper_args__ = {"eager_defaults": True}
+    __table_args__ = (
+        UniqueConstraint("entity_id", "account_code"),
+        CheckConstraint(_in("role", LEDGER_ROLES), name="role"),
+        # gross block and accumulated depreciation are reconciled class by class, so they must name their class
+        CheckConstraint("role NOT IN ('gross_block', 'accumulated_depreciation') OR asset_class_id IS NOT NULL", name="class_required"),
+    )
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"))
+    account_code: Mapped[str] = mapped_column(String(200))
+    account_name: Mapped[str | None] = mapped_column(Text)
+    role: Mapped[str] = mapped_column(String(30))
+    asset_class_id: Mapped[int | None] = mapped_column(ForeignKey("asset_class.id"))  # NULL = the whole entity
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    version: Mapped[int] = mapped_column(Integer, server_default="1", server_onupdate=FetchedValue())
+
+
+class ReconRun(Base):
+    """One reconciliation of the register to a LOCKED Trial Balance. Append-only: a new run is a new row."""
+
+    __tablename__ = "recon_run"
+    __table_args__ = (
+        CheckConstraint(_in("basis", BASES), name="basis"),
+        CheckConstraint(_in("status", RECON_STATUSES), name="status"),
+        Index("ix_recon_run_entity", "entity_id", "fy_start_year"),
+    )
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"))
+    fy_start_year: Mapped[int] = mapped_column(SmallInteger)
+    basis: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(15))  # clean = nothing open; differences = at least one open item at run time
+    tb_source: Mapped[str] = mapped_column(String(40))  # financial_statements | fixture
+    tb_snapshot_ref: Mapped[str] = mapped_column(Text)  # exactly which locked trial balance was used
+    tb_content_hash: Mapped[str] = mapped_column(String(64))  # fingerprint of its numbers
+    tb_entity_ref: Mapped[str] = mapped_column(Text)
+    tb_period_start: Mapped[dt.date] = mapped_column(Date)
+    tb_period_end: Mapped[dt.date] = mapped_column(Date)
+    tb_locked_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    summary: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    differences_count: Mapped[int] = mapped_column(Integer, server_default="0")
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    version: Mapped[int] = mapped_column(Integer, server_default="1")
+
+
+class ReconLine(Base):
+    """One named comparison (or flag) inside a run, e.g. 'Plant and machinery - gross block: register vs ledger'."""
+
+    __tablename__ = "recon_line"
+    __table_args__ = (
+        CheckConstraint(_in("status", RECON_LINE_STATUSES), name="status"),
+        Index("ix_recon_line_run", "recon_run_id", "check_code"),
+    )
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    recon_run_id: Mapped[int] = mapped_column(ForeignKey("recon_run.id"))
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"))
+    check_code: Mapped[str] = mapped_column(String(40))
+    asset_class_id: Mapped[int | None] = mapped_column(ForeignKey("asset_class.id"))
+    subject_label: Mapped[str] = mapped_column(Text)
+    line_item: Mapped[str] = mapped_column(String(40))
+    register_amount: Mapped[Decimal | None] = mapped_column(Money)
+    ledger_amount: Mapped[Decimal | None] = mapped_column(Money)
+    difference: Mapped[Decimal | None] = mapped_column(Money)  # register - ledger
+    status: Mapped[str] = mapped_column(String(15))
+    message: Mapped[str | None] = mapped_column(Text)
+    finding_id: Mapped[int | None] = mapped_column(ForeignKey("finding.id"))
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    version: Mapped[int] = mapped_column(Integer, server_default="1")

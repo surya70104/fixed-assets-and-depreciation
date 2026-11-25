@@ -1,0 +1,121 @@
+{
+  "entity_ref": "DEMO-FA",
+  "period_start": "2026-04-01",
+  "period_end": "2027-03-31",
+  "snapshot_ref": "fixture:DEMO-FA:FY2026-27:signed-off",
+  "locked": true,
+  "locked_at": "2027-04-20T10:00:00+05:30",
+  "lines": [
+    {
+      "account_code": "1001",
+      "account_name": "Plant and Machinery - Cost",
+      "group_name": "Property, Plant and Equipment",
+      "closing_balance": "1598000.00",
+      "opening_balance": "1050000.00",
+      "period_debit": "1008000.00",
+      "period_credit": "460000.00"
+    },
+    {
+      "account_code": "1002",
+      "account_name": "Plant and Machinery - Accumulated Depreciation",
+      "group_name": "Property, Plant and Equipment",
+      "closing_balance": "-420337.90"
+    },
+    {
+      "account_code": "1101",
+      "account_name": "Furniture - Cost",
+      "group_name": "Property, Plant and Equipment",
+      "closing_balance": "400000.00",
+      "opening_balance": "150000.00",
+      "period_debit": "250000.00",
+      "period_credit": "0.00"
+    },
+    {
+      "account_code": "1102",
+      "account_name": "Furniture - Accumulated Depreciation",
+      "group_name": "Property, Plant and Equipment",
+      "closing_balance": "-100205.48"
+    },
+    {
+      "account_code": "1201",
+      "account_name": "Software - Cost",
+      "group_name": "Intangible assets",
+      "closing_balance": "300000.00",
+      "opening_balance": "0.00",
+      "period_debit": "300000.00",
+      "period_credit": "0.00"
+    },
+    {
+      "account_code": "1202",
+      "account_name": "Software - Accumulated Depreciation",
+      "group_name": "Intangible assets",
+      "closing_balance": "-75068.49"
+    },
+    {
+      "account_code": "1301",
+      "account_name": "Right-of-use Assets - Cost",
+      "group_name": "Right-of-use assets",
+      "closing_balance": "1200000.00",
+      "opening_balance": "0.00",
+      "period_debit": "1200000.00",
+      "period_credit": "0.00"
+    },
+    {
+      "account_code": "1302",
+      "account_name": "Right-of-use Assets - Accumulated Depreciation",
+      "group_name": "Right-of-use assets",
+      "closing_balance": "-240000.00"
+    },
+    {
+      "account_code": "1401",
+      "account_name": "Pollution Control Plant - Cost",
+      "group_name": "Property, Plant and Equipment",
+      "closing_balance": "1000000.00",
+      "opening_balance": "0.00",
+      "period_debit": "1000000.00",
+      "period_credit": "0.00"
+    },
+    {
+      "account_code": "1402",
+      "account_name": "Pollution Control Plant - Accumulated Depreciation",
+      "group_name": "Property, Plant and Equipment",
+      "closing_balance": "-20456.62"
+    },
+    {
+      "account_code": "1003",
+      "account_name": "Vehicles - Cost",
+      "group_name": "Property, Plant and Equipment",
+      "closing_balance": "45000.00"
+    },
+    {
+      "account_code": "1010",
+      "account_name": "Capital Work in Progress",
+      "group_name": "Capital work-in-progress",
+      "closing_balance": "300000.00"
+    },
+    {
+      "account_code": "4001",
+      "account_name": "Proceeds on Disposal of Fixed Assets",
+      "group_name": "Other income",
+      "closing_balance": "-300000.00"
+    },
+    {
+      "account_code": "5001",
+      "account_name": "Depreciation and Amortisation Expense",
+      "group_name": "Indirect expenses",
+      "closing_balance": "468575.34"
+    },
+    {
+      "account_code": "2001",
+      "account_name": "Bank",
+      "group_name": "Cash and bank balances",
+      "closing_balance": "8000000.00"
+    },
+    {
+      "account_code": "3001",
+      "account_name": "Share Capital",
+      "group_name": "Equity",
+      "closing_balance": "-12155506.85"
+    }
+  ]
+}

@@ -1,0 +1,197 @@
+"""Asset classes, asset registration (including cut-over opening balances) and the books bases of an asset."""
+from __future__ import annotations
+
+import datetime as dt
+from dataclasses import dataclass, field
+from decimal import Decimal
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app import findings
+from app.errors import ServiceError, not_found
+from app.models import Asset, AssetBasis, AssetClass, Entity
+from app.rules import library as rules
+from app.rules.library import INCOME_TAX_BLOCK_RATES, SCHEDULE_II, RuleNotFoundError
+from app.services.events import EventData, post_event
+
+
+# ------------------------------------------------------------------------------------------------ helpers -----------
+def get_entity(db: Session, entity_id: int) -> Entity:
+    entity = db.get(Entity, entity_id)
+    if entity is None:
+        raise not_found("Entity", entity_id)
+    return entity
+
+
+def get_asset(db: Session, asset_id: int) -> Asset:
+    asset = db.get(Asset, asset_id)
+    if asset is None:
+        raise not_found("Asset", asset_id)
+    return asset
+
+
+def _check_rule_code(db: Session, set_code: str, class_code: str | None, label: str) -> None:
+    """A code that points into the rule library must exist there (checked as on today's edition)."""
+    if class_code is None:
+        return
+    try:
+        rules.rule(db, set_code, class_code, dt.date.today())
+    except RuleNotFoundError:
+        raise ServiceError(422, f"{label} {class_code!r} is not in the rule library ({set_code})") from None
+
+
+def _flush(db: Session, message: str) -> None:
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        raise ServiceError(409, f"{message}: {exc.orig}") from None
+
+
+# ------------------------------------------------------------------------------------------------ classes -----------
+def create_asset_class(
+    db: Session, user_id: int | None, *, entity_id: int, code: str, name: str, asset_category: str,
+    schedule_ii_class_code: str | None, block_class_code: str | None,
+) -> AssetClass:
+    get_entity(db, entity_id)
+    _check_rule_code(db, SCHEDULE_II, schedule_ii_class_code, "Schedule II class")
+    _check_rule_code(db, INCOME_TAX_BLOCK_RATES, block_class_code, "Block class")
+    cls = AssetClass(
+        entity_id=entity_id, code=code, name=name, asset_category=asset_category,
+        schedule_ii_class_code=schedule_ii_class_code, block_class_code=block_class_code,
+    )
+    db.add(cls)
+    _flush(db, f"Asset class {code!r} could not be created (is the code already used for this entity?)")
+    return cls
+
+
+# ------------------------------------------------------------------------------------------------ bases -------------
+@dataclass
+class BasisData:
+    basis: str
+    method: str
+    useful_life_years: Decimal | None = None
+    life_justification: str | None = None
+    residual: Decimal = Decimal("0")
+    residual_justification: str | None = None
+    start_on: dt.date | None = None
+    life_source: str | None = None  # only "regulator_notified" is honoured; otherwise it is worked out
+
+
+def upsert_basis(db: Session, user_id: int | None, asset: Asset, data: BasisData) -> AssetBasis:
+    if data.life_source not in (None, "regulator_notified"):
+        raise ServiceError(422, "life_source can only be set to 'regulator_notified'; otherwise it is worked out "
+                                "by comparing the life with Schedule II")
+    basis = db.scalars(select(AssetBasis).where(AssetBasis.asset_id == asset.id, AssetBasis.basis == data.basis)).first()
+    if basis is None:
+        basis = AssetBasis(entity_id=asset.entity_id, asset_id=asset.id, basis=data.basis, method=data.method, created_by=user_id)
+        db.add(basis)
+    basis.method = data.method
+    basis.useful_life_years = data.useful_life_years
+    basis.life_justification = data.life_justification
+    basis.residual = data.residual
+    basis.residual_justification = data.residual_justification
+    basis.start_on = data.start_on
+    basis.life_source = "regulator_notified" if data.life_source == "regulator_notified" else "custom"
+    _flush(db, "The basis could not be saved")
+    outcome = findings.evaluate_basis(db, asset, basis, user_id)
+    basis.life_source = outcome["life_source"]
+    db.flush()
+    db.refresh(basis)
+    return basis
+
+
+# ------------------------------------------------------------------------------------------------ assets -----------
+@dataclass
+class OpeningBalanceData:
+    basis: str
+    occurred_on: dt.date
+    amount: Decimal
+    accumulated_depreciation: Decimal
+    evidence: str | None = None
+
+
+@dataclass
+class AssetData:
+    entity_id: int
+    code: str
+    description: str
+    asset_class_id: int
+    cost: Decimal = Decimal("0")
+    quantity: Decimal = Decimal("1")
+    location: str | None = None
+    invoice_ref: str | None = None
+    acquired_on: dt.date | None = None
+    put_to_use_on: dt.date | None = None
+    available_for_use_on: dt.date | None = None
+    disposed_on: dt.date | None = None
+    shift_type: str = "single"
+    is_additional_dep_eligible: bool = False
+    schedule_ii_class_code: str | None = None
+    block_class_code: str | None = None
+    business_use_pct: Decimal = Decimal("100")
+    parent_asset_id: int | None = None
+    is_component: bool = False
+    bases: list[BasisData] = field(default_factory=list)
+    opening_balances: list[OpeningBalanceData] = field(default_factory=list)
+
+
+def register_asset(db: Session, user_id: int | None, data: AssetData) -> Asset:
+    get_entity(db, data.entity_id)
+    cls = db.get(AssetClass, data.asset_class_id)
+    if cls is None or cls.entity_id != data.entity_id:
+        raise ServiceError(422, f"Asset class {data.asset_class_id} does not exist for entity {data.entity_id}")
+    if data.parent_asset_id is not None:
+        parent = db.get(Asset, data.parent_asset_id)
+        if parent is None or parent.entity_id != data.entity_id:
+            raise ServiceError(422, f"Parent asset {data.parent_asset_id} does not exist for entity {data.entity_id}")
+    if data.is_component and data.parent_asset_id is None:
+        raise ServiceError(422, "A component needs a parent_asset_id")
+
+    schedule_ii = data.schedule_ii_class_code or cls.schedule_ii_class_code
+    block_class = data.block_class_code or cls.block_class_code
+    _check_rule_code(db, SCHEDULE_II, schedule_ii, "Schedule II class")
+    _check_rule_code(db, INCOME_TAX_BLOCK_RATES, block_class, "Block class")
+
+    bases_seen = {b.basis for b in data.bases}
+    if len(bases_seen) != len(data.bases):
+        raise ServiceError(422, "Each basis (schedule_ii, ind_as) may be given only once")
+    openings_seen = {o.basis for o in data.opening_balances}
+    if len(openings_seen) != len(data.opening_balances):
+        raise ServiceError(422, "Each basis may have only one opening balance")
+
+    # Dates: a cut-over asset keeps its historical dates as attributes; a new asset gets them from its events.
+    cut_over = bool(data.opening_balances)
+    asset = Asset(
+        entity_id=data.entity_id, code=data.code, description=data.description, asset_class_id=cls.id,
+        asset_category=cls.asset_category, location=data.location, quantity=data.quantity, invoice_ref=data.invoice_ref,
+        cost=data.cost, shift_type=data.shift_type, is_additional_dep_eligible=data.is_additional_dep_eligible,
+        schedule_ii_class_code=schedule_ii, block_class_code=block_class, business_use_pct=data.business_use_pct,
+        parent_asset_id=data.parent_asset_id, is_component=data.is_component, created_by=user_id,
+        acquired_on=data.acquired_on if cut_over else None,
+        put_to_use_on=data.put_to_use_on if cut_over else None,
+        available_for_use_on=(data.available_for_use_on or data.put_to_use_on) if cut_over else None,
+        disposed_on=data.disposed_on if cut_over else None,
+    )
+    if cut_over and data.acquired_on and data.put_to_use_on and data.put_to_use_on < data.acquired_on:
+        raise ServiceError(422, "The put-to-use date cannot be before the acquisition date")
+    db.add(asset)
+    _flush(db, f"Asset {data.code!r} could not be created (is the code already used for this entity?)")
+
+    for opening in data.opening_balances:
+        post_event(db, user_id, asset, EventData(
+            event_type="opening_balance", occurred_on=opening.occurred_on, basis=opening.basis, amount=opening.amount,
+            accumulated_depreciation=opening.accumulated_depreciation, evidence=opening.evidence))
+    if not cut_over:
+        if data.acquired_on:
+            post_event(db, user_id, asset, EventData(event_type="acquire", occurred_on=data.acquired_on, amount=data.cost))
+        if data.put_to_use_on:
+            post_event(db, user_id, asset, EventData(
+                event_type="commission", occurred_on=data.put_to_use_on, available_for_use_on=data.available_for_use_on))
+        if data.disposed_on:
+            raise ServiceError(422, "Register the asset first, then record the disposal as a 'dispose' event")
+    for basis_data in data.bases:
+        upsert_basis(db, user_id, asset, basis_data)
+    db.refresh(asset)
+    return asset
