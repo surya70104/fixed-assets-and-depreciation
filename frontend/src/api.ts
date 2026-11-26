@@ -3,6 +3,7 @@ import type {
   Asset, AssetClass, AssetEvent, Basis, BasisName, Block, BlockCompute, BookRow, Entity, EntityBook, EntityRecompute, Finding,
   LedgerRole, Mapping, Me, ReconRun, ReconRunSummary, RuleInfo, TrialBalance,
   ComponentAssessment, ComponentPolicy, ComponentState, ComponentStatus,
+  Programme, Treatment, VerificationHistoryEntry, VerificationRecord, VerificationReport,
 } from "./types";
 
 export class ApiError extends Error {
@@ -95,6 +96,20 @@ export const api = {
   assessComponents: (assetId: number, body: { state: ComponentState; basis: string | null }) =>
     request<ComponentAssessment>("POST", `/api/assets/${assetId}/component-assessment`, body),
   componentHistory: (assetId: number) => get<ComponentAssessment[]>(`/api/assets/${assetId}/component-assessments`),
+
+  programmes: (entityId: number) => get<Programme[]>("/api/verification/programmes", { entity_id: entityId }),
+  createProgramme: (body: Record<string, unknown>) => request<Programme>("POST", "/api/verification/programmes", body),
+  deleteProgramme: (id: number) => request<void>("DELETE", `/api/verification/programmes/${id}`),
+  verificationReport: (id: number) => get<VerificationReport>(`/api/verification/programmes/${id}`),
+  recheckProgramme: (id: number) => request<VerificationReport>("POST", `/api/verification/programmes/${id}/recheck`),
+  addVerificationAssets: (id: number, body: { asset_ids: number[]; planned_by: string | null }) =>
+    request<{ added: number }>("POST", `/api/verification/programmes/${id}/items`, body),
+  removeVerificationItem: (itemId: number) => request<void>("DELETE", `/api/verification/items/${itemId}`),
+  recordVerification: (itemId: number, body: Record<string, unknown>) =>
+    request<VerificationRecord>("POST", `/api/verification/items/${itemId}/verifications`, body),
+  recordTreatment: (itemId: number, body: Record<string, unknown>) =>
+    request<Treatment>("POST", `/api/verification/items/${itemId}/treatments`, body),
+  verificationHistory: (itemId: number) => get<VerificationHistoryEntry[]>(`/api/verification/items/${itemId}/history`),
 
   bookDepreciation: (entityId: number, fy: number) =>
     get<EntityBook & { rows: BookRow[] }>("/api/book-depreciation", { entity_id: entityId, fy_start_year: fy }),

@@ -12,6 +12,7 @@ from app.db import get_db
 from app.models import Asset, AssetBasis, AssetClass, AppUser, Finding
 from app.schemas_assets import AssetClassCreate, AssetClassOut, AssetCreate, AssetOut, BasisIn, BasisOut
 from app.services import assets as service
+from app.services import verification
 from app.services.assets import AssetData, BasisData, ComponentData, ComponentOpeningData, OpeningBalanceData
 
 router = APIRouter(prefix="/api")
@@ -20,11 +21,13 @@ Db = Annotated[Session, Depends(get_db)]
 
 def asset_out(db: Session, asset: Asset) -> AssetOut:
     bases = list(db.scalars(select(AssetBasis).where(AssetBasis.asset_id == asset.id).order_by(AssetBasis.basis)))
+    item_ids = verification.open_item_ids(db, asset.id)
     open_findings = db.scalar(
         select(func.count()).select_from(Finding).where(
             Finding.entity_id == asset.entity_id, Finding.status == "open",
             ((Finding.subject_table == "asset") & (Finding.subject_id == asset.id))
-            | ((Finding.subject_table == "asset_basis") & Finding.subject_id.in_([b.id for b in bases] or [0])),
+            | ((Finding.subject_table == "asset_basis") & Finding.subject_id.in_([b.id for b in bases] or [0]))
+            | ((Finding.subject_table == "verification_item") & Finding.subject_id.in_(item_ids or [0])),
         )
     )
     out = AssetOut.model_validate(asset)

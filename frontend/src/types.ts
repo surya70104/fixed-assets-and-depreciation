@@ -331,3 +331,42 @@ export interface ComponentStatus {
 export interface ComponentAssessment {
   id: number; asset_id: number; state: ComponentState; basis_text: string | null; assessed_on: string; whole_cost: string; cost_threshold: string | null;
 }
+
+export type DiscrepancyType = "missing" | "location" | "quantity" | "condition" | "other";
+export type Materiality = "not_decided" | "material" | "not_material";
+export type TreatmentStatus = "in_progress" | "dealt_with";
+
+export interface Programme { id: number; entity_id: number; name: string; cycle_start: string; cycle_months: number; cycle_end: string; note: string | null }
+
+export interface VerificationRecord {
+  id: number; item_id: number; verified_by: string; verified_on: string; found: boolean; observed_location: string | null;
+  observed_quantity: string | null; discrepancy_type: DiscrepancyType | null; discrepancy_note: string | null; evidence: string | null;
+  register_location: string | null; register_quantity: string; correction_reason: string | null;
+}
+
+export interface Treatment {
+  id: number; verification_id: number; materiality: Materiality; status: TreatmentStatus; action_note: string; books_adjusted: boolean; treated_on: string;
+}
+
+export interface VerificationItem {
+  item_id: number; asset_id: number; asset_code: string; description: string; asset_category: string; class_code: string;
+  location: string | null; quantity: string; whole_cost: string; planned_by: string | null;
+  status: "pending" | "overdue" | "verified" | "open_discrepancy" | "dealt_with" | "disposed_unverified";
+  late: boolean; records_count: number; record: VerificationRecord | null; treatment: Treatment | null;
+}
+
+export interface VerificationCandidate {
+  asset_id: number; asset_code: string; description: string; class_code: string; location: string | null; whole_cost: string; last_verified_on: string | null;
+}
+
+export interface CoverageFigure { count: number; cost: string }
+
+export interface VerificationReport {
+  programme: Programme; as_on: string; long_cycle: boolean; required: CoverageFigure; verified_in_cycle: CoverageFigure;
+  verified_late: CoverageFigure; plan_coverage_pct: string | null; plan_coverage_cost_pct: string | null; register_total: CoverageFigure;
+  register_verified_in_cycle: CoverageFigure; register_coverage_pct: string | null; register_coverage_cost_pct: string | null;
+  open_discrepancies: number; ppe_facts: Record<string, number>; items: VerificationItem[]; not_selected: VerificationCandidate[];
+}
+
+export interface VerificationHistoryEntry { record: VerificationRecord; treatments: Treatment[] }
+

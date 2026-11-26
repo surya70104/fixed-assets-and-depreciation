@@ -5,6 +5,7 @@ import BlocksScreen from "./screens/BlocksScreen";
 import Pass2Screen from "./screens/Pass2Screen";
 import ReconciliationScreen from "./screens/ReconciliationScreen";
 import RegisterScreen from "./screens/RegisterScreen";
+import VerificationScreen from "./screens/VerificationScreen";
 import { SessionProvider, useSession } from "./session";
 
 function Screens() {
@@ -18,7 +19,8 @@ function Screens() {
         {tab === "register" && <RegisterScreen />}
         {tab === "blocks" && <BlocksScreen />}
         {tab === "reconciliation" && <ReconciliationScreen />}
-        {(tab === "verification" || tab === "cwip" || tab === "outputs") && <Pass2Screen tab={tab} />}
+        {tab === "verification" && <VerificationScreen />}
+        {(tab === "cwip" || tab === "outputs") && <Pass2Screen tab={tab} />}
       </main>
     </>
   );

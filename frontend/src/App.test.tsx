@@ -15,12 +15,12 @@ beforeEach(() => localStorage.clear());
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("App frame", () => {
-  it("shows six tabs, three marked Pass 2", async () => {
+  it("shows six tabs, the two not yet built marked Pass 2", async () => {
     mockApi(routes);
     render(<App />);
     const tabs = within(await screen.findByRole("navigation", { name: "Screens" })).getAllByRole("button");
     expect(tabs).toHaveLength(6);
-    expect(tabs.filter((t) => /pass 2/i.test(t.textContent ?? ""))).toHaveLength(3);
+    expect(tabs.filter((t) => /pass 2/i.test(t.textContent ?? ""))).toHaveLength(2);
   });
 
   it("explains a Pass 2 tab instead of showing a broken screen", async () => {

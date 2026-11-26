@@ -3,13 +3,13 @@
 One asset, three ledgers (Schedule II, Ind AS, income-tax block), and every statutory output generated from them.
 See `STAGE_0_ANALYSIS.md` for the plan and `docs/UNRESOLVED_QUESTIONS_REGISTER.md` for the researched open questions.
 
-**Status: Pass 1 (Stages 1-7) and Stage 8 (component accounting) complete. Verification, CWIP and Outputs (Stages 9-15) are not built yet. See `docs/COMPONENT_CONVENTIONS.md`.**
+**Status: Pass 1 (Stages 1-7), Stage 8 (component accounting) and Stage 9 (physical verification) complete. Stages 10-15 (revaluation and title deeds, CWIP, CARO pack, Schedule III note, deferred tax, Outputs) are not built yet. See `docs/COMPONENT_CONVENTIONS.md` and `docs/VERIFICATION_CONVENTIONS.md`.**
 
 ## What is in the folder
 | Path | What it is |
 |---|---|
 | `backend/` | Python API (FastAPI), database models (SQLAlchemy), migrations (Alembic), tests (pytest) |
-| `frontend/` | React + TypeScript screens (Vite): Register, Blocks, Reconciliation (Pass 1). Verification, CWIP and Outputs are placeholders for Pass 2. |
+| `frontend/` | React + TypeScript screens (Vite): Register, Blocks, Reconciliation, Verification. CWIP and Outputs are placeholders. |
 | `backend/fixtures/` | Sample Trial Balances (JSON) used when the real Financial Spine is not connected |
 | `docs/` | The researched register of open accounting, tax and legal questions |
 | `.env` | Your private settings (database password). Never committed. Copy from `.env.example`. |

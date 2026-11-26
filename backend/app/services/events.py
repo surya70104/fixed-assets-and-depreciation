@@ -127,6 +127,8 @@ def _apply_to_asset(db: Session, asset: Asset, events: list[AssetEvent], user_id
     db.flush()
     from app.services.components import sync_asset  # imported here because components reads events
     sync_asset(db, asset, user_id)
+    from app.services import verification  # a disposal changes what a programme still has to check
+    verification.sync_asset(db, asset, user_id)
 
 
 def _insert(db: Session, event: AssetEvent) -> AssetEvent:

@@ -569,3 +569,112 @@ class ComponentAssessment(Base):
     created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     version: Mapped[int] = mapped_column(Integer, server_default="1", server_onupdate=FetchedValue())
+
+
+DISCREPANCY_TYPES = ("missing", "location", "quantity", "condition", "other")
+MATERIALITY = ("not_decided", "material", "not_material")
+TREATMENT_STATUSES = ("in_progress", "dealt_with")
+
+
+class VerificationProgramme(Base):
+    """One physical verification cycle's plan (Stage 9). Never edited; removable only while nothing is recorded against it."""
+
+    __tablename__ = "verification_programme"
+    __mapper_args__ = {"eager_defaults": True}
+    __table_args__ = (
+        CheckConstraint("cycle_months BETWEEN 1 AND 120", name="cycle_months_range"),
+        UniqueConstraint("entity_id", "name"),
+        UniqueConstraint("id", "entity_id", name="uq_verification_programme_id_entity"),
+    )
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"))
+    name: Mapped[str] = mapped_column(String(120))
+    cycle_start: Mapped[dt.date] = mapped_column(Date)
+    cycle_months: Mapped[int] = mapped_column(SmallInteger)
+    note: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    version: Mapped[int] = mapped_column(Integer, server_default="1", server_onupdate=FetchedValue())
+
+
+class VerificationItem(Base):
+    """An asset selected for a programme."""
+
+    __tablename__ = "verification_item"
+    __mapper_args__ = {"eager_defaults": True}
+    __table_args__ = (
+        UniqueConstraint("programme_id", "asset_id"),
+        ForeignKeyConstraint(["programme_id", "entity_id"], ["verification_programme.id", "verification_programme.entity_id"],
+                             name="fk_verification_item_programme_entity"),
+        ForeignKeyConstraint(["asset_id", "entity_id"], ["asset.id", "asset.entity_id"], name="fk_verification_item_asset_entity"),
+        Index("ix_verification_item_asset", "asset_id"),
+    )
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"))
+    programme_id: Mapped[int] = mapped_column(BigInteger)
+    asset_id: Mapped[int] = mapped_column(BigInteger)
+    planned_by: Mapped[dt.date | None] = mapped_column(Date)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    version: Mapped[int] = mapped_column(Integer, server_default="1", server_onupdate=FetchedValue())
+
+
+class Verification(Base):
+    """What a person found when they checked an asset. Append-only: a correction is a new row."""
+
+    __tablename__ = "verification"
+    __mapper_args__ = {"eager_defaults": True}
+    __table_args__ = (
+        CheckConstraint("length(trim(verified_by)) > 0", name="verifier_named"),
+        CheckConstraint("discrepancy_type IS NULL OR " + _in("discrepancy_type", DISCREPANCY_TYPES), name="discrepancy_type"),
+        CheckConstraint("found OR discrepancy_type IS NOT DISTINCT FROM 'missing'", name="not_found_is_missing"),
+        CheckConstraint("discrepancy_type IS NULL OR length(trim(coalesce(discrepancy_note, ''))) > 0",
+                        name="discrepancy_needs_note"),
+        Index("ix_verification_item", "item_id"),
+    )
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"))
+    item_id: Mapped[int] = mapped_column(ForeignKey("verification_item.id"))
+    verified_by: Mapped[str] = mapped_column(String(200))  # the person who physically checked (not necessarily an app user)
+    verified_on: Mapped[dt.date] = mapped_column(Date)
+    found: Mapped[bool] = mapped_column(Boolean)
+    observed_location: Mapped[str | None] = mapped_column(Text)
+    observed_quantity: Mapped[Decimal | None] = mapped_column(Numeric(18, 3))
+    discrepancy_type: Mapped[str | None] = mapped_column(String(20))
+    discrepancy_note: Mapped[str | None] = mapped_column(Text)
+    evidence: Mapped[str | None] = mapped_column(Text)
+    register_location: Mapped[str | None] = mapped_column(Text)  # what the register said at the time
+    register_quantity: Mapped[Decimal] = mapped_column(Numeric(18, 3))
+    correction_reason: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    version: Mapped[int] = mapped_column(Integer, server_default="1", server_onupdate=FetchedValue())
+
+
+class VerificationTreatment(Base):
+    """What was done about a discrepancy, and whether a person judged it material. Append-only."""
+
+    __tablename__ = "verification_treatment"
+    __mapper_args__ = {"eager_defaults": True}
+    __table_args__ = (
+        CheckConstraint(_in("materiality", MATERIALITY), name="materiality"),
+        CheckConstraint(_in("status", TREATMENT_STATUSES), name="status"),
+        CheckConstraint("status <> 'dealt_with' OR materiality <> 'not_decided'", name="dealt_with_needs_materiality"),
+        CheckConstraint("length(trim(action_note)) > 0", name="note_not_blank"),
+        Index("ix_verification_treatment_record", "verification_id"),
+    )
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"))
+    verification_id: Mapped[int] = mapped_column(ForeignKey("verification.id"))
+    materiality: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(20))
+    action_note: Mapped[str] = mapped_column(Text)
+    books_adjusted: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    treated_on: Mapped[dt.date] = mapped_column(Date)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    version: Mapped[int] = mapped_column(Integer, server_default="1", server_onupdate=FetchedValue())

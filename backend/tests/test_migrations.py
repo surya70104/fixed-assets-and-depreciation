@@ -8,6 +8,7 @@ EXPECTED_TABLES = {
     "entity", "app_user", "entity_member", "asset_class", "asset", "asset_basis", "asset_event",
     "rule_set", "rule_version", "rate_rule", "audit_log", "block", "finding",
     "ledger_mapping", "recon_run", "recon_line", "component_policy", "component_assessment",
+    "verification_programme", "verification_item", "verification", "verification_treatment",
 }
 
 
