@@ -152,6 +152,8 @@ class AssetClass(Base):
     # Defaults copied onto each new asset of this class (they point INTO the rule library; they hold no values):
     schedule_ii_class_code: Mapped[str | None] = mapped_column(String(60))  # e.g. PM_GENERAL
     block_class_code: Mapped[str | None] = mapped_column(String(60))  # e.g. PM_GENERAL (the income-tax block)
+    # land and buildings: every asset of such a class must answer the title-deed question (Stage 10)
+    is_immovable: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
 
 
 class Asset(Base):
@@ -283,6 +285,7 @@ class AssetEvent(Base):
     consideration: Mapped[Decimal | None] = mapped_column(Money)  # sale proceeds on dispose/transfer
     valuer: Mapped[str | None] = mapped_column(Text)
     valuer_registration: Mapped[str | None] = mapped_column(Text)
+    is_registered_valuer: Mapped[bool | None] = mapped_column(Boolean)  # revaluations: CARO 3(i)(d)
     evidence: Mapped[str | None] = mapped_column(Text)
     supersedes_event_id: Mapped[int | None] = mapped_column(ForeignKey("asset_event.id"))
     correction_reason: Mapped[str | None] = mapped_column(Text)
@@ -675,6 +678,49 @@ class VerificationTreatment(Base):
     action_note: Mapped[str] = mapped_column(Text)
     books_adjusted: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     treated_on: Mapped[dt.date] = mapped_column(Date)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    version: Mapped[int] = mapped_column(Integer, server_default="1", server_onupdate=FetchedValue())
+
+
+RELATED_PARTIES = ("none", "promoter", "director", "relative", "employee")
+
+
+class ImmovableProperty(Base):
+    """The title-deed answer for one immovable property (the spec's `immovable` table). Append-only: the latest row counts.
+    It is entered once and feeds both CARO 3(i)(c) and the Schedule III disclosure (business rule 7)."""
+
+    __tablename__ = "immovable"
+    __mapper_args__ = {"eager_defaults": True}
+    __table_args__ = (
+        ForeignKeyConstraint(["asset_id", "entity_id"], ["asset.id", "asset.entity_id"], name="fk_immovable_asset_entity"),
+        CheckConstraint(
+            "(is_lessee_property AND length(trim(coalesce(lease_reference, ''))) > 0 AND held_in_company_name IS NULL) "
+            "OR (NOT is_lessee_property AND held_in_company_name IS NOT NULL AND length(trim(coalesce(title_holder, ''))) > 0)",
+            name="question_answered"),
+        CheckConstraint(
+            "held_in_company_name IS DISTINCT FROM false OR (held_since IS NOT NULL AND related_party IS NOT NULL "
+            "AND length(trim(coalesce(reason, ''))) > 0 AND length(trim(coalesce(bs_line_item, ''))) > 0)",
+            name="failure_is_complete"),
+        CheckConstraint("related_party IS NULL OR " + _in("related_party", RELATED_PARTIES), name="related_party"),
+        CheckConstraint("NOT in_dispute OR length(trim(coalesce(dispute_note, ''))) > 0", name="dispute_explained"),
+        Index("ix_immovable_asset", "asset_id"),
+    )
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"))
+    asset_id: Mapped[int] = mapped_column(BigInteger)
+    property_description: Mapped[str] = mapped_column(Text)
+    is_lessee_property: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    lease_reference: Mapped[str | None] = mapped_column(Text)
+    held_in_company_name: Mapped[bool | None] = mapped_column(Boolean)
+    title_holder: Mapped[str | None] = mapped_column(Text)
+    related_party: Mapped[str | None] = mapped_column(String(20))
+    held_since: Mapped[dt.date | None] = mapped_column(Date)
+    reason: Mapped[str | None] = mapped_column(Text)
+    in_dispute: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    dispute_note: Mapped[str | None] = mapped_column(Text)
+    bs_line_item: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     version: Mapped[int] = mapped_column(Integer, server_default="1", server_onupdate=FetchedValue())

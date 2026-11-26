@@ -4,6 +4,7 @@ import type {
   LedgerRole, Mapping, Me, ReconRun, ReconRunSummary, RuleInfo, TrialBalance,
   ComponentAssessment, ComponentPolicy, ComponentState, ComponentStatus,
   Programme, Treatment, VerificationHistoryEntry, VerificationRecord, VerificationReport,
+  AssetBook, RevaluationReport, TitleDeed, TitleDeedReport,
 } from "./types";
 
 export class ApiError extends Error {
@@ -110,6 +111,15 @@ export const api = {
   recordTreatment: (itemId: number, body: Record<string, unknown>) =>
     request<Treatment>("POST", `/api/verification/items/${itemId}/treatments`, body),
   verificationHistory: (itemId: number) => get<VerificationHistoryEntry[]>(`/api/verification/items/${itemId}/history`),
+
+  assetBook: (assetId: number, fy: number) => get<AssetBook>(`/api/assets/${assetId}/book-depreciation`, { fy_start_year: fy }),
+  revaluationReport: (entityId: number, fy: number, basis: BasisName) =>
+    get<RevaluationReport>("/api/revaluation-report", { entity_id: entityId, fy_start_year: fy, basis }),
+  titleDeedReport: (entityId: number, fy: number, basis: BasisName) =>
+    get<TitleDeedReport>("/api/title-deeds", { entity_id: entityId, fy_start_year: fy, basis }),
+  titleDeedHistory: (assetId: number) => get<TitleDeed[]>(`/api/assets/${assetId}/title-deeds`),
+  recordTitleDeed: (assetId: number, body: Record<string, unknown>) => request<TitleDeed>("POST", `/api/assets/${assetId}/title-deed`, body),
+  patchClass: (id: number, body: { is_immovable: boolean }) => request<AssetClass>("PATCH", `/api/asset-classes/${id}`, body),
 
   bookDepreciation: (entityId: number, fy: number) =>
     get<EntityBook & { rows: BookRow[] }>("/api/book-depreciation", { entity_id: entityId, fy_start_year: fy }),

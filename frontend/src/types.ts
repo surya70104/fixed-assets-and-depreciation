@@ -24,7 +24,7 @@ export interface Entity {
   spine_ref: string | null;
 }
 
-export interface AssetClass {
+export interface AssetClass { is_immovable: boolean;
   id: number;
   entity_id: number;
   code: string;
@@ -78,7 +78,7 @@ export interface Asset {
   open_findings: number;
 }
 
-export interface YearLine {
+export interface YearLine { revaluation_change: string; impairment: string;
   fy_label: string;
   opening_wdv: string;
   additions: string;
@@ -107,7 +107,7 @@ export interface EntityBook {
   assets_with_errors: number;
 }
 
-export interface AssetEvent {
+export interface AssetEvent { is_registered_valuer: boolean | null;
   id: number;
   asset_id: number;
   event_type: string;
@@ -369,4 +369,34 @@ export interface VerificationReport {
 }
 
 export interface VerificationHistoryEntry { record: VerificationRecord; treatments: Treatment[] }
+
+export interface RevaluedAsset {
+  asset_id: number; asset_code: string; occurred_on: string; change: string; new_amount: string; registered_valuer: boolean | null;
+  valuer: string | null; valuer_registration: string | null;
+}
+
+export interface ClassRevaluation {
+  asset_class_id: number; class_code: string; class_name: string; category: string; revalued: RevaluedAsset[]; opening_ncv: string;
+  closing_ncv: string; increases: string; decreases: string; net_change: string; impairment: string; pct_of_opening: string | null;
+  pct_of_closing: string | null; meets_on_opening: boolean; meets_on_closing: boolean; meets_threshold: boolean; only_gross_meets: boolean;
+}
+
+export interface RevaluationReport {
+  fy_start_year: number; fy_label: string; basis: string; revalued_during_year: boolean; classes: ClassRevaluation[]; errors: string[];
+}
+
+export interface TitleDeed {
+  id: number; asset_id: number; property_description: string; is_lessee_property: boolean; lease_reference: string | null;
+  held_in_company_name: boolean | null; title_holder: string | null; related_party: string | null; held_since: string | null;
+  reason: string | null; in_dispute: boolean; dispute_note: string | null; bs_line_item: string | null;
+}
+
+export interface TitleDeedReport {
+  fy_start_year: number; basis: string; as_at: string; unanswered: string[];
+  properties: { asset_id: number; asset_code: string; description: string; class_code: string; gross_carrying_value: string; value_note: string | null; answer: TitleDeed | null }[];
+  caro_rows: { asset_code: string; description: string; gross_carrying_value: string; held_in_name_of: string; related_party: string; period_held: string; reason: string }[];
+  schedule_iii_rows: { asset_code: string; bs_line_item: string; description: string; gross_carrying_value: string; held_in_name_of: string; related_party: string; held_since: string; reason: string }[];
+}
+
+export interface AssetBook { asset_id: number; fy_label: string; bases: { basis: BasisName; line: YearLine }[] }
 

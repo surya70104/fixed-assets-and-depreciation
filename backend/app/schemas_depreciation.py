@@ -32,6 +32,10 @@ class YearLineOut(BaseModel):
     opening_accumulated: Money2
     disposal_accumulated: Money2
     closing_accumulated: Money2
+    revaluation_change: Money2  # closing_wdv = opening + additions + revaluation_change - impairment - charge - disposals
+    impairment: Money2
+    revaluation_cost_change: Money2
+    revaluation_accumulated_eliminated: Money2
     warnings: list[str] = []
 
 
@@ -81,6 +85,10 @@ class TotalsOut(BaseModel):
     opening_accumulated: Money2
     disposal_accumulated: Money2
     closing_accumulated: Money2
+    revaluation_change: Money2
+    impairment: Money2
+    revaluation_cost_change: Money2
+    revaluation_accumulated_eliminated: Money2
 
 
 class ClassTotalsOut(TotalsOut):

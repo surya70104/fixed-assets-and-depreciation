@@ -14,6 +14,7 @@ export default function ClassForm({ onDone }: { onDone: () => void }) {
   const [category, setCategory] = useState<Category>("ppe");
   const [scheduleCode, setScheduleCode] = useState("");
   const [blockCode, setBlockCode] = useState("");
+  const [immovable, setImmovable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -28,7 +29,7 @@ export default function ClassForm({ onDone }: { onDone: () => void }) {
     try {
       await api.createClass({
         entity_id: entityId, code: code.trim(), name: name.trim(), asset_category: category,
-        schedule_ii_class_code: scheduleCode || null, block_class_code: blockCode || null,
+        schedule_ii_class_code: scheduleCode || null, block_class_code: blockCode || null, is_immovable: immovable,
       });
       onDone();
     } catch (err) {
@@ -68,6 +69,7 @@ export default function ClassForm({ onDone }: { onDone: () => void }) {
           </Field>
         </>
       )}
+      <label className="check"><input type="checkbox" checked={immovable} onChange={(e) => setImmovable(e.target.checked)} /> Land or buildings (immovable property: each asset must answer the title-deed question)</label>
       {error && <Banner tone="bad" title="Could not create the class">{error}</Banner>}
       <div className="row end">
         <button type="submit" className="primary" disabled={busy || !!missing}>{busy ? "Saving..." : "Create asset class"}</button>

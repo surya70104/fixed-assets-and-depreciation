@@ -7,6 +7,8 @@ import { cleanAmount, isValidAmount } from "../money";
 import { useSession } from "../session";
 import type { Asset, AssetEvent, Basis } from "../types";
 import ComponentPanel from "./ComponentPanel";
+import TitleDeedPanel from "./TitleDeedPanel";
+import ValueEffects from "./ValueEffects";
 
 const EVENT_TYPES = [
   { value: "improve", label: "Improvement (capitalised)" },
@@ -37,6 +39,7 @@ export default function AssetDetail({ assetId, onChanged }: { assetId: number; o
   const asset = useAsync(() => api.asset(assetId), [assetId]);
   const events = useAsync(() => api.events(assetId), [assetId]);
   const open = useAsync(() => (entityId ? api.findings(entityId, { status: "open" }) : Promise.resolve([])), [entityId, assetId]);
+  const classes = useAsync(() => (entityId ? api.classes(entityId) : Promise.resolve([])), [entityId]);
   const [recording, setRecording] = useState(false);
   const [revision, setRevision] = useState(0); // an event can change the component answer without changing the asset row
   const [correcting, setCorrecting] = useState<AssetEvent | null>(null);
@@ -92,6 +95,8 @@ export default function AssetDetail({ assetId, onChanged }: { assetId: number; o
 
       <ComponentPanel key={revision} asset={a} onChanged={refresh} />
 
+      {!a.is_component && classes.data?.find((c) => c.id === a.asset_class_id)?.is_immovable && <TitleDeedPanel asset={a} onChanged={refresh} />}
+
       <Section title="Books bases">
         {a.bases.length === 0 ? <p className="muted">No basis recorded.</p> : a.bases.map((b) => <BasisRow key={b.id} asset={a} basis={b} canEdit={canWrite} onSaved={refresh} />)}
       </Section>
@@ -107,6 +112,10 @@ export default function AssetDetail({ assetId, onChanged }: { assetId: number; o
           </ul>
           <p className="hint">Recompute the tax block on the Blocks screen to see the asset move between the full-rate and half-rate pools if the 180-day boundary was crossed.</p>
         </Banner>
+      )}
+
+      {(events.data ?? []).some((e) => e.is_effective && (e.event_type === "revalue" || e.event_type === "impair")) && (
+        <ValueEffects key={`values-${revision}`} assetId={a.id} />
       )}
 
       <Section
@@ -213,6 +222,8 @@ function RecordEvent({ assetId, onDone, onCancel }: { assetId: number; onDone: (
   const [accumulated, setAccumulated] = useState("");
   const [valuer, setValuer] = useState("");
   const [valuerReg, setValuerReg] = useState("");
+  const [registered, setRegistered] = useState("");
+  const [evidence, setEvidence] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -228,6 +239,10 @@ function RecordEvent({ assetId, onDone, onCancel }: { assetId: number; onDone: (
   if (usesTax && taxAdj && !isValidAmount(taxAdj, { allowNegative: true })) problems.push("Tax adjustment must be an amount");
   if (usesTax && taxAdj && !taxReason.trim()) problems.push("A tax cost adjustment needs a reason (e.g. GST input credit claimed)");
 
+  if (type === "revalue" && registered === "") problems.push("Say whether a registered valuer was used");
+  if (type === "revalue" && registered === "yes" && (!valuer.trim() || !valuerReg.trim())) problems.push("Give the registered valuer's name and registration number");
+  if (type === "impair" && evidence.trim().length < 10) problems.push("Describe the impairment indicator or evidence (at least 10 characters)");
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (problems.length) return;
@@ -238,7 +253,8 @@ function RecordEvent({ assetId, onDone, onCancel }: { assetId: number; onDone: (
     if (usesConsideration && consideration) body.consideration = cleanAmount(consideration);
     if (usesTax && taxAdj) { body.tax_adjustment = cleanAmount(taxAdj); body.tax_adjustment_reason = taxReason.trim(); }
     if (type === "opening_balance") { body.basis = basis; body.accumulated_depreciation = cleanAmount(accumulated); }
-    if (type === "revalue") { body.valuer = valuer.trim() || null; body.valuer_registration = valuerReg.trim() || null; }
+    if (type === "revalue") { body.is_registered_valuer = registered === "yes"; body.valuer = valuer.trim() || null; body.valuer_registration = valuerReg.trim() || null; }
+    if (type === "impair") body.evidence = evidence.trim();
     try {
       await api.postEvent(assetId, body);
       onDone();
@@ -254,7 +270,7 @@ function RecordEvent({ assetId, onDone, onCancel }: { assetId: number; onDone: (
       <div className="grid3">
         <Field label="Event"><select value={type} onChange={(e) => setType(e.target.value)} aria-label="Event type">{EVENT_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</select></Field>
         <Field label="Date"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Event date" /></Field>
-        {usesAmount && <Field label="Amount (INR)"><input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Event amount" /></Field>}
+        {usesAmount && <Field label={type === "revalue" ? "New (revalued) carrying amount (INR)" : type === "impair" ? "Impairment loss (INR)" : "Amount (INR)"}><input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Event amount" /></Field>}
         {usesConsideration && <Field label="Consideration received (INR)" hint="Leave empty if none recorded yet"><input inputMode="decimal" value={consideration} onChange={(e) => setConsideration(e.target.value)} aria-label="Consideration" /></Field>}
       </div>
       {type === "opening_balance" && (
@@ -270,8 +286,24 @@ function RecordEvent({ assetId, onDone, onCancel }: { assetId: number; onDone: (
         </div>
       )}
       {type === "revalue" && (
-        <div className="grid2">
-          <Field label="Registered valuer"><input value={valuer} onChange={(e) => setValuer(e.target.value)} /></Field>
+        <p className="hint">Enter what the asset is now worth in the books, not the increase. Do not record here: first-time Ind AS fair valuation, remeasurements, or a right-of-use change from a lease modification. An intangible needs an active market to be revalued.</p>
+      )}
+      {type === "impair" && (
+        <>
+          <p className="hint">Enter the loss your assessment found. The app does not estimate it.</p>
+          <Field label="Indicator and evidence"><textarea rows={2} value={evidence} onChange={(e) => setEvidence(e.target.value)} aria-label="Impairment evidence" /></Field>
+        </>
+      )}
+      {type === "revalue" && (
+        <div className="grid3">
+          <Field label="Based on a registered valuer?">
+            <select value={registered} onChange={(e) => setRegistered(e.target.value)} aria-label="Registered valuer used">
+              <option value="">Choose...</option>
+              <option value="yes">Yes, a registered valuer</option>
+              <option value="no">No</option>
+            </select>
+          </Field>
+          <Field label="Valuer's name"><input value={valuer} onChange={(e) => setValuer(e.target.value)} /></Field>
           <Field label="Valuer registration no."><input value={valuerReg} onChange={(e) => setValuerReg(e.target.value)} /></Field>
         </div>
       )}

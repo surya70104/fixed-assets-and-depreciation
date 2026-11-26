@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.engines.book_depreciation import (
     AssetBookInput, BasisSpec, Capitalisation, Disposal, EngineError, OpeningSpec, YearLine, compute_book_schedule, fy_label,
+    ValueEvent,
 )
 from app.errors import ServiceError
 from app.models import Asset, AssetBasis, AssetClass, AssetEvent, Entity
@@ -25,10 +26,11 @@ from app.services.assets import get_asset, get_entity
 from app.services.events import effective_events
 
 SHIFT_COUNT = {"single": 1, "double": 2, "triple": 3}
-UNMODELLED = ("revalue", "impair", "transfer")  # Pass 2 (revaluation, impairment)
+UNMODELLED = ("transfer",)
 MONEY_FIELDS = (
     "opening_cost", "opening_accumulated", "opening_wdv", "additions", "charge", "disposals", "closing_wdv",
     "disposal_cost", "disposal_accumulated", "closing_cost", "closing_accumulated",
+    "revaluation_change", "impairment", "revaluation_cost_change", "revaluation_accumulated_eliminated",
 )
 
 
@@ -109,6 +111,7 @@ def build_inputs(
     commission = next((e for e in events if e.event_type == "commission"), None)
     dispose = next((e for e in events if e.event_type == "dispose"), None)
     improvements = [e for e in events if e.event_type == "improve"]
+    value_events = [e for e in events if e.event_type in ("revalue", "impair")]
 
     opening = None
     if openings:
@@ -117,12 +120,15 @@ def build_inputs(
         early = [i for i in improvements if i.occurred_on < e.occurred_on]
         improvements = [i for i in improvements if i.occurred_on >= e.occurred_on]
         warnings += [f"EVENT_BEFORE_OPENING_IGNORED:improve:{i.id}" for i in early]
+        # the opening balance already reflects anything that happened before it
+        warnings += [f"EVENT_BEFORE_OPENING_IGNORED:{v.event_type}:{v.id}" for v in value_events if v.occurred_on < e.occurred_on]
+        value_events = [v for v in value_events if v.occurred_on >= e.occurred_on]
         if dispose and dispose.occurred_on < e.occurred_on:
             warnings.append(f"EVENT_BEFORE_OPENING_IGNORED:dispose:{dispose.id}")
             dispose = None
     elif other_openings and not acquire:
         warnings.append("NO_OPENING_FOR_BASIS")
-        improvements, dispose = [], None
+        improvements, dispose, value_events = [], None, []
 
     in_service = None
     if commission:
@@ -135,6 +141,7 @@ def build_inputs(
         improvements=tuple(Capitalisation(i.occurred_on, i.amount, i.id) for i in improvements),
         disposal=Disposal(dispose.occurred_on, dispose.consideration) if dispose else None,
         warnings=tuple(warnings),
+        value_events=tuple(ValueEvent(v.event_type, v.occurred_on, v.amount, v.id) for v in value_events),
     )
     return spec, asset_input, multiplier
 

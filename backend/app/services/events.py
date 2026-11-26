@@ -41,6 +41,7 @@ class EventData:
     valuer: str | None = None
     valuer_registration: str | None = None
     evidence: str | None = None
+    is_registered_valuer: bool | None = None
 
 
 def effective_events(db: Session, asset_id: int) -> list[AssetEvent]:
@@ -108,6 +109,20 @@ def _validate_shape(data: EventData) -> None:
             raise ServiceError(422, "basis is used only on an opening_balance event")
     if data.available_for_use_on is not None and data.event_type != "commission":
         raise ServiceError(422, "available_for_use_on is used only on a commission event")
+    if data.is_registered_valuer is not None and data.event_type != "revalue":
+        raise ServiceError(422, "is_registered_valuer is used only on a revalue event")
+    if data.event_type == "revalue":
+        if data.amount <= 0:
+            raise ServiceError(422, "A revaluation needs the asset's new carrying amount (above zero)")
+        if data.is_registered_valuer is None:
+            raise ServiceError(422, "Say whether the revaluation is based on a registered valuer's valuation (CARO 3(i)(d))")
+        if data.is_registered_valuer and not ((data.valuer or "").strip() and (data.valuer_registration or "").strip()):
+            raise ServiceError(422, "For a registered valuer, give the valuer's name and registration number")
+    if data.event_type == "impair":
+        if data.amount <= 0:
+            raise ServiceError(422, "An impairment needs the amount of the loss (above zero)")
+        if len((data.evidence or "").strip()) < 10:
+            raise ServiceError(422, "An impairment needs its indicator or evidence, in at least 10 characters")
     if data.tax_adjustment != 0 and not (data.tax_adjustment_reason or "").strip():
         raise ServiceError(422, "A tax cost adjustment needs a reason (e.g. GST input credit claimed)")
 
@@ -127,8 +142,25 @@ def _apply_to_asset(db: Session, asset: Asset, events: list[AssetEvent], user_id
     db.flush()
     from app.services.components import sync_asset  # imported here because components reads events
     sync_asset(db, asset, user_id)
-    from app.services import verification  # a disposal changes what a programme still has to check
+    from app.services import revaluation, titles, verification  # a disposal changes what a programme still has to check
     verification.sync_asset(db, asset, user_id)
+    titles.sync_asset(db, asset, user_id)
+    if not db.info.get("defer_component_sync"):
+        revaluation.sync_class(db, asset.entity_id, asset.asset_class_id, user_id)
+
+
+def _check_still_computable(db: Session, asset: Asset, event: AssetEvent) -> None:
+    """A revaluation or impairment (or a change around one) is refused if the books could no longer be worked out."""
+    values = [e for e in effective_events(db, asset.id) if e.event_type in ("revalue", "impair")]
+    if not values:
+        return
+    from app.engines.book_depreciation import fy_year_of
+    from app.models import Entity
+    from app.services.book_depreciation import compute_asset
+
+    month = db.get(Entity, asset.entity_id).financial_year_start_month
+    latest = max([event.occurred_on] + [e.occurred_on for e in values])
+    compute_asset(db, asset, fy_year_of(latest, month))  # raises a ServiceError that names what to fix
 
 
 def _insert(db: Session, event: AssetEvent) -> AssetEvent:
@@ -163,10 +195,12 @@ def post_event(db: Session, user_id: int | None, asset: Asset, data: EventData) 
         accumulated_depreciation=data.accumulated_depreciation, tax_adjustment=data.tax_adjustment,
         tax_adjustment_reason=data.tax_adjustment_reason, consideration=data.consideration, valuer=data.valuer,
         valuer_registration=data.valuer_registration, evidence=data.evidence, created_by=user_id,
+        is_registered_valuer=data.is_registered_valuer,
     )
     _check_date_order(asset, derive_dates(effective + [candidate]))
     _insert(db, candidate)
     _apply_to_asset(db, asset, effective_events(db, asset.id), user_id)
+    _check_still_computable(db, asset, candidate)
     return candidate
 
 
@@ -183,7 +217,7 @@ def correct_event(
         raise ServiceError(409, "That event has already been corrected; correct the latest version instead")
 
     allowed = {"occurred_on", "available_for_use_on", "amount", "accumulated_depreciation", "tax_adjustment",
-               "tax_adjustment_reason", "consideration", "valuer", "valuer_registration", "evidence"}
+               "tax_adjustment_reason", "consideration", "valuer", "valuer_registration", "evidence", "is_registered_valuer"}
     unknown = set(changes) - allowed
     if unknown:
         raise ServiceError(422, f"These fields cannot be corrected: {sorted(unknown)}")
@@ -192,7 +226,8 @@ def correct_event(
         "occurred_on": old.occurred_on, "available_for_use_on": old.available_for_use_on, "amount": old.amount,
         "accumulated_depreciation": old.accumulated_depreciation, "tax_adjustment": old.tax_adjustment,
         "tax_adjustment_reason": old.tax_adjustment_reason, "consideration": old.consideration, "valuer": old.valuer,
-        "valuer_registration": old.valuer_registration, "evidence": old.evidence, **changes,
+        "valuer_registration": old.valuer_registration, "evidence": old.evidence,
+        "is_registered_valuer": old.is_registered_valuer, **changes,
     }
     _validate_shape(EventData(event_type=old.event_type, basis=old.basis, **merged))
 
@@ -207,4 +242,5 @@ def correct_event(
     _check_date_order(asset, derive_dates([e for e in effective if e.id != old.id] + [candidate]))
     _insert(db, candidate)
     _apply_to_asset(db, asset, effective_events(db, asset.id), user_id)
+    _check_still_computable(db, asset, candidate)
     return candidate

@@ -111,10 +111,10 @@ class TestSingleAsset:
 
     def test_events_the_engine_does_not_model_are_flagged_not_silently_ignored(self, w):
         asset = new_asset(w, bases=[basis_body("15")]).json()
-        w.post(f"/api/assets/{asset['id']}/events", {"event_type": "revalue", "occurred_on": "2026-09-01", "amount": "1500000.00",
-                                                     "valuer": "V. Kumar", "valuer_registration": "IBBI/RV/1"})
+        # revaluation and impairment are modelled since Stage 10; a transfer still is not
+        w.post(f"/api/assets/{asset['id']}/events", {"event_type": "transfer", "occurred_on": "2026-09-01", "consideration": "0.00"})
         warnings = line_of(w, asset["id"])["warnings"]
-        assert any(x.startswith("EVENT_NOT_MODELLED:revalue:") for x in warnings)
+        assert any(x.startswith("EVENT_NOT_MODELLED:transfer:") for x in warnings)
 
     def test_entities_with_another_depreciation_convention_are_refused_for_now(self, w):
         asset = new_asset(w, bases=[basis_body("15")]).json()

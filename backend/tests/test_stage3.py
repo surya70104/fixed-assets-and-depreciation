@@ -288,8 +288,8 @@ class TestEvents:
         cases = [
             {"event_type": "improve", "occurred_on": "2026-08-01", "amount": "50000.00"},
             {"event_type": "revalue", "occurred_on": "2026-09-01", "amount": "1200000.00", "valuer": "V. Kumar",
-             "valuer_registration": "IBBI/RV/01/2019/1234"},
-            {"event_type": "impair", "occurred_on": "2026-10-01", "amount": "20000.00"},
+             "valuer_registration": "IBBI/RV/01/2019/1234", "is_registered_valuer": True},
+            {"event_type": "impair", "occurred_on": "2026-10-01", "amount": "20000.00", "evidence": "Fire damage report 12/2026"},
             {"event_type": "transfer", "occurred_on": "2026-11-01", "consideration": "0.00"},
             {"event_type": "dispose", "occurred_on": "2026-12-01", "consideration": "300000.00"},
         ]

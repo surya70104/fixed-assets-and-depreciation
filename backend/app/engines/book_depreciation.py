@@ -20,7 +20,14 @@ Conventions (each is a judgement call; see docs/BOOK_DEPRECIATION_CONVENTIONS.md
 * A cut-over opening balance must be dated the FIRST day of a financial year. Years before it are not computed.
 * Disposal: depreciation runs up to and including the disposal date; carrying amount = cost - accumulated depreciation
   at that moment; book gain/loss = consideration - carrying amount.
-* Revaluation, impairment and transfer are NOT modelled here (Pass 2). They are reported as warnings by the caller.
+* Revaluation (Stage 10): the amount given is the NEW carrying amount. Accumulated depreciation is eliminated against the
+  gross amount (Ind AS 16 para 35(b)), so gross = the new amount and accumulated = 0.
+* Impairment (Stage 10): the amount given is the LOSS. Gross is unchanged; accumulated depreciation and impairment rises by
+  the loss. The loss is not part of the depreciation charge. The app does not estimate it.
+* After either: from the event date (that day included) the new carrying amount, less the residual, is depreciated over the
+  life still REMAINING on that date. The days before it keep the old charge. Earlier years never change.
+* Reversals of impairment, and the revaluation reserve / profit-and-loss entries, are not modelled.
+* Transfer is not modelled; the caller reports it as a warning.
 """
 from __future__ import annotations
 
@@ -70,6 +77,14 @@ class Disposal:
 
 
 @dataclass(frozen=True)
+class ValueEvent:
+    kind: Literal["revalue", "impair"]
+    on: dt.date
+    amount: Decimal  # revalue: the new carrying amount; impair: the loss
+    event_id: int | None = None
+
+
+@dataclass(frozen=True)
 class AssetBookInput:
     opening: OpeningSpec | None = None
     acquisition: Capitalisation | None = None
@@ -78,6 +93,7 @@ class AssetBookInput:
     improvements: tuple[Capitalisation, ...] = ()
     disposal: Disposal | None = None
     warnings: tuple[str, ...] = ()  # carried through to every line (e.g. events this engine does not model)
+    value_events: tuple[ValueEvent, ...] = ()  # revaluations and impairments
 
 
 # ----------------------------------------------------------------------------------------------- output -----------
@@ -102,6 +118,12 @@ class YearLine:
     closing_cost: Decimal
     closing_accumulated: Decimal
     warnings: tuple[str, ...] = ()
+    # closing_wdv = opening_wdv + additions + revaluation_change - impairment - charge - disposals
+    revaluation_change: Decimal = ZERO  # net change in carrying amount from revaluations (may be negative)
+    impairment: Decimal = ZERO  # impairment losses of the year
+    revaluation_cost_change: Decimal = ZERO  # change in the gross amount
+    revaluation_accumulated_eliminated: Decimal = ZERO  # accumulated depreciation removed by revaluations
+    value_changes: tuple[tuple[int | None, str, Decimal], ...] = ()  # (event id, kind, change in carrying amount)
 
 
 # ----------------------------------------------------------------------------------------------- dates ------------
@@ -133,6 +155,25 @@ def years_between(earlier: dt.date, later: dt.date) -> Decimal:
     return Decimal((later - earlier).days) / DAYS_PER_YEAR
 
 
+def life_elapsed(start: dt.date, on: dt.date) -> Decimal:
+    """Years of life used up by `on`, for a revaluation or impairment: whole anniversaries, plus the days since the last one
+    as a share of that anniversary year. So exactly one year after the start is exactly 1."""
+    if on <= start:
+        return ZERO
+
+    def anniversary(n: int) -> dt.date:
+        try:
+            return start.replace(year=start.year + n)
+        except ValueError:  # 29 February in a year that has none
+            return dt.date(start.year + n, 3, 1)
+
+    whole = on.year - start.year
+    if anniversary(whole) > on:
+        whole -= 1
+    last, following = anniversary(whole), anniversary(whole + 1)
+    return Decimal(whole) + Decimal((on - last).days) / Decimal((following - last).days)
+
+
 # ----------------------------------------------------------------------------------------------- internals --------
 class _Slice:
     """One slice of cost (the original cost, or one improvement) depreciated on its own."""
@@ -158,6 +199,10 @@ def _wdv_rate(cost: Decimal, residual: Decimal, life: Decimal) -> Decimal:
         return Decimal(1) - (residual / cost) ** (Decimal(1) / life)
 
 
+def _word(kind: str) -> str:
+    return "revaluation" if kind == "revalue" else "impairment"
+
+
 def _validate(spec: BasisSpec, asset: AssetBookInput, start_month: int) -> None:
     if spec.method not in ("straight_line", "written_down"):
         raise EngineError(f"Unknown method {spec.method!r}")
@@ -181,6 +226,12 @@ def _validate(spec: BasisSpec, asset: AssetBookInput, start_month: int) -> None:
                 raise EngineError(f"An improvement dated {item.on} is after the disposal date {asset.disposal.on}")
         if asset.acquisition and asset.disposal.on < asset.acquisition.on:
             raise EngineError("The disposal date is before the acquisition date")
+    if asset.value_events and not (asset.opening or asset.acquisition):
+        raise EngineError("A revaluation or impairment needs an acquisition or an opening balance first")
+    if asset.disposal:
+        for event in asset.value_events:
+            if event.on > asset.disposal.on:
+                raise EngineError(f"A {_word(event.kind)} dated {event.on} is after the disposal date {asset.disposal.on}")
     if spec.method == "written_down":
         main_cost = asset.opening.cost if asset.opening else (asset.acquisition.amount if asset.acquisition else None)
         if main_cost is not None:
@@ -264,40 +315,96 @@ def compute_book_schedule(
         opening_wdv = opening_cost - opening_acc
 
         additions = ZERO
-        start_carrying: dict[int, Decimal] = {}  # carrying amount at the start of the year, per slice
+        start_carrying: dict[int, Decimal] = {}  # carrying amount at the start of the year (or of the segment), per slice
         for s in slices:
             start_carrying[id(s)] = s.carrying
-        if asset.acquisition and fy_start <= asset.acquisition.on <= fy_end:
-            in_use = spec.start_on or asset.in_service_on
-            s = new_main(asset.acquisition.amount, ZERO, in_use)
-            slices.append(s)
-            start_carrying[id(s)] = s.cost
-            additions += s.cost
-        for item in sorted(asset.improvements, key=lambda i: i.on):
-            if fy_start <= item.on <= fy_end:
-                s = new_improvement(item)
-                slices.append(s)
-                start_carrying[id(s)] = s.cost
-                additions += s.cost
 
         disposal_in_year = asset.disposal if asset.disposal and fy_start <= asset.disposal.on <= fy_end else None
         window_end = disposal_in_year.on if disposal_in_year else fy_end
-
         charge_total = ZERO
-        for s in slices:
-            days = active_days(s.depr_start, window_end, fy_start, window_end)
-            if days == 0:
+        revalued = impaired = cost_change = eliminated = ZERO
+        changes: list[tuple[int | None, str, Decimal]] = []
+
+        def charge_days(first: dt.date, last: dt.date) -> None:
+            nonlocal charge_total
+            for s in slices:
+                days = active_days(s.depr_start, last, first, last)
+                if days == 0:
+                    continue
+                fraction = Decimal(days) / Decimal(year_days)
+                if spec.method == "straight_line":
+                    raw = s.annual * fraction
+                else:
+                    raw = (s.rate or ZERO) * start_carrying[id(s)] * fraction
+                raw *= spec.shift_multiplier
+                room = s.cost - s.floor - s.accumulated  # what may still be depreciated before the residual floor
+                amount = round_money(min(raw, room)) if room > ZERO else ZERO
+                s.accumulated += amount
+                charge_total += amount
+
+        # in date order; on the same day cost is capitalised before it is revalued or impaired
+        timeline: list[tuple[dt.date, int, int, object]] = []
+        if asset.acquisition and fy_start <= asset.acquisition.on <= fy_end:
+            timeline.append((asset.acquisition.on, 0, 0, asset.acquisition))
+        timeline += [(i.on, 0, 1, i) for i in asset.improvements if fy_start <= i.on <= fy_end]
+        timeline += [(e.on, 1, e.event_id or 0, e) for e in asset.value_events if fy_start <= e.on <= fy_end]
+        cursor = fy_start
+        for _on, group, _order, entry in sorted(timeline, key=lambda t: t[:3]):
+            if group == 0:
+                if entry is asset.acquisition:
+                    s = new_main(entry.amount, ZERO, spec.start_on or asset.in_service_on)
+                else:
+                    s = new_improvement(entry)
+                slices.append(s)
+                start_carrying[id(s)] = s.cost
+                additions += s.cost
                 continue
-            fraction = Decimal(days) / Decimal(year_days)
-            if spec.method == "straight_line":
-                raw = s.annual * fraction
+
+            event: ValueEvent = entry
+            word = _word(event.kind)
+            if not slices or any(s.depr_start is None or s.depr_start > event.on for s in slices):
+                raise EngineError(f"The {word} dated {event.on} comes before the asset was in use")
+            if main_start is None:
+                raise EngineError(f"A {word} of a cut-over asset needs a start date (basis start_on or the asset's put-to-use date)")
+            if event.on > cursor:
+                charge_days(cursor, event.on - dt.timedelta(days=1))
+                cursor = event.on
+            remaining = life - life_elapsed(main_start, event.on)
+            if remaining <= ZERO:
+                raise EngineError(f"The {word} dated {event.on} falls after the end of the useful life ({life} years from "
+                                  f"{main_start}). Record a revised useful life before depreciating it.")
+            gross = sum((s.cost for s in slices), ZERO)
+            accumulated = sum((s.accumulated for s in slices), ZERO)
+            carrying = gross - accumulated
+            if event.amount <= ZERO:
+                raise EngineError(f"The {word} dated {event.on} needs an amount above zero")
+            if event.kind == "revalue":
+                new_cost, new_accumulated = event.amount, ZERO
+                change = event.amount - carrying
+                revalued += change
+                cost_change += event.amount - gross
+                eliminated += accumulated
             else:
-                raw = (s.rate or ZERO) * start_carrying[id(s)] * fraction
-            raw *= spec.shift_multiplier
-            room = s.cost - s.floor - s.accumulated  # what may still be depreciated before the residual floor
-            amount = round_money(min(raw, room)) if room > ZERO else ZERO
-            s.accumulated += amount
-            charge_total += amount
+                if event.amount > carrying:
+                    raise EngineError(f"The impairment loss of {event.amount} dated {event.on} is more than the carrying "
+                                      f"amount of {carrying} on that day")
+                new_cost, new_accumulated = gross, accumulated + event.amount
+                change = -event.amount
+                impaired += event.amount
+            changes.append((event.event_id, event.kind, change))
+
+            after = new_cost - new_accumulated
+            floor = min(spec.residual, after)
+            annual, rate = ZERO, None
+            if spec.method == "straight_line":
+                annual = (after - floor) / remaining
+            else:
+                rate = _wdv_rate(after, spec.residual, remaining) if after > spec.residual > ZERO else ZERO
+                wdv_rate = rate
+            rebuilt = _Slice("main", new_cost, new_accumulated, floor, event.on, annual, rate)
+            slices = [rebuilt]
+            start_carrying[id(rebuilt)] = after
+        charge_days(cursor, window_end)
 
         disposal_cost = disposal_acc = disposals = ZERO
         gain: Decimal | None = None
@@ -324,7 +431,7 @@ def compute_book_schedule(
         lines.append(YearLine(
             fy, fy_label(fy, fy_start_month), fy_start, fy_end, year_days, opening_cost, opening_acc, opening_wdv, additions,
             charge_total, disposals, consideration, gain, closing_wdv, disposal_cost, disposal_acc, closing_cost, closing_acc,
-            asset.warnings + tuple(notes),
+            asset.warnings + tuple(notes), revalued, impaired, cost_change, eliminated, tuple(changes),
         ))
     return lines
 

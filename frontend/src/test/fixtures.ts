@@ -7,8 +7,8 @@ export const entity: Entity = {
   financial_year_start_month: 4, depreciation_convention: "exact_days", capitalisation_threshold: "10000.00", spine_ref: "DEMO-FA",
 };
 
-export const classPM: AssetClass = { id: 10, entity_id: 1, code: "PM", name: "Plant and machinery", asset_category: "ppe", schedule_ii_class_code: "PM_GENERAL", block_class_code: "PM_GENERAL" };
-export const classSW: AssetClass = { id: 11, entity_id: 1, code: "SW", name: "Software and licences", asset_category: "intangible", schedule_ii_class_code: null, block_class_code: "INTANGIBLES" };
+export const classPM: AssetClass = { id: 10, entity_id: 1, code: "PM", name: "Plant and machinery", asset_category: "ppe", schedule_ii_class_code: "PM_GENERAL", block_class_code: "PM_GENERAL", is_immovable: false };
+export const classSW: AssetClass = { id: 11, entity_id: 1, code: "SW", name: "Software and licences", asset_category: "intangible", schedule_ii_class_code: null, block_class_code: "INTANGIBLES", is_immovable: false };
 
 export const basis = (over: Partial<Basis> = {}): Basis => ({
   id: 100, asset_id: 1, basis: "schedule_ii", method: "straight_line", useful_life_years: "15.00", life_source: "schedule_ii_standard",
@@ -31,7 +31,7 @@ export const assets: Asset[] = [
 
 export const yearLine = (over: Partial<YearLine> = {}): YearLine => ({
   fy_label: "2026-27", opening_wdv: "0.00", additions: "1000000.00", charge: "56566.21", disposals: "0.00", consideration: null, book_gain_loss: null,
-  closing_wdv: "943433.79", closing_cost: "1000000.00", closing_accumulated: "56566.21", warnings: [], ...over,
+  closing_wdv: "943433.79", closing_cost: "1000000.00", closing_accumulated: "56566.21", warnings: [], revaluation_change: "0.00", impairment: "0.00", ...over,
 });
 
 export const bookRows: BookRow[] = [
@@ -89,7 +89,7 @@ export const drill = (over: Partial<BlockCompute> = {}): BlockCompute => ({
 export const event = (over: Partial<AssetEvent> = {}): AssetEvent => ({
   id: 1, asset_id: 1, event_type: "acquire", basis: null, occurred_on: "2026-04-20", available_for_use_on: null, amount: "1000000.00", accumulated_depreciation: null,
   tax_adjustment: "0.00", tax_adjustment_reason: null, consideration: null, supersedes_event_id: null, correction_reason: null, created_by: 1, is_effective: true,
-  superseded_by_event_id: null, ...over,
+  superseded_by_event_id: null, is_registered_valuer: null, ...over,
 });
 
 export const finding = (over: Partial<Finding> = {}): Finding => ({

@@ -35,6 +35,7 @@ class AssetClassCreate(BaseModel):
     asset_category: Category
     schedule_ii_class_code: str | None = Field(default=None, description="A code from the Schedule II rule set, e.g. PM_GENERAL")
     block_class_code: str | None = Field(default=None, description="A code from the block-rate rule set, e.g. PM_GENERAL")
+    is_immovable: bool = Field(default=False, description="Land or buildings: each asset must answer the title-deed question")
 
 
 class AssetClassOut(BaseModel):
@@ -46,6 +47,7 @@ class AssetClassOut(BaseModel):
     asset_category: str
     schedule_ii_class_code: str | None
     block_class_code: str | None
+    is_immovable: bool
 
 
 # ----------------------------------------------------------------------------------------------- bases ------------
@@ -180,6 +182,7 @@ class EventCreate(BaseModel):
     valuer: str | None = None
     valuer_registration: str | None = None
     evidence: str | None = None
+    is_registered_valuer: bool | None = Field(default=None, description="revalue only (required there)")
 
 
 class EventCorrection(BaseModel):
@@ -199,6 +202,7 @@ class EventCorrection(BaseModel):
     valuer: str | None = None
     valuer_registration: str | None = None
     evidence: str | None = None
+    is_registered_valuer: bool | None = None
 
 
 class EventOut(BaseModel):
@@ -218,6 +222,7 @@ class EventOut(BaseModel):
     valuer: str | None
     valuer_registration: str | None
     evidence: str | None
+    is_registered_valuer: bool | None
     supersedes_event_id: int | None
     correction_reason: str | None
     created_by: int | None

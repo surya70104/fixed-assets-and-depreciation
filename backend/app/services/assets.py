@@ -53,14 +53,14 @@ def _flush(db: Session, message: str) -> None:
 # ------------------------------------------------------------------------------------------------ classes -----------
 def create_asset_class(
     db: Session, user_id: int | None, *, entity_id: int, code: str, name: str, asset_category: str,
-    schedule_ii_class_code: str | None, block_class_code: str | None,
+    schedule_ii_class_code: str | None, block_class_code: str | None, is_immovable: bool = False,
 ) -> AssetClass:
     get_entity(db, entity_id)
     _check_rule_code(db, SCHEDULE_II, schedule_ii_class_code, "Schedule II class")
     _check_rule_code(db, INCOME_TAX_BLOCK_RATES, block_class_code, "Block class")
     cls = AssetClass(
         entity_id=entity_id, code=code, name=name, asset_category=asset_category,
-        schedule_ii_class_code=schedule_ii_class_code, block_class_code=block_class_code,
+        schedule_ii_class_code=schedule_ii_class_code, block_class_code=block_class_code, is_immovable=is_immovable,
     )
     db.add(cls)
     _flush(db, f"Asset class {code!r} could not be created (is the code already used for this entity?)")
@@ -240,6 +240,9 @@ def register_asset(db: Session, user_id: int | None, data: AssetData) -> Asset:
     if asset.component_state != "not_assessed":
         components.record_history(db, user_id, asset, asset.component_state, asset.component_basis)
     components.sync_asset(db, asset, user_id)
+    from app.services import revaluation, titles  # an asset added to a class changes both answers
+    titles.sync_asset(db, asset, user_id)
+    revaluation.sync_class(db, asset.entity_id, asset.asset_class_id, user_id)
     db.refresh(asset)
     return asset
 
