@@ -7,7 +7,7 @@ from tests.conftest import alembic_config
 EXPECTED_TABLES = {
     "entity", "app_user", "entity_member", "asset_class", "asset", "asset_basis", "asset_event",
     "rule_set", "rule_version", "rate_rule", "audit_log", "block", "finding",
-    "ledger_mapping", "recon_run", "recon_line",
+    "ledger_mapping", "recon_run", "recon_line", "component_policy", "component_assessment",
 }
 
 
@@ -29,7 +29,7 @@ def test_upgrade_downgrade_upgrade_round_trip(temp_database):
     engine = create_engine(temp_database)
     with engine.connect() as conn:
         left_over = conn.execute(
-            text("SELECT proname FROM pg_proc WHERE proname IN ('audit_row_change','refuse_change','guard_rule_version','guard_rate_rule_insert','bump_version','check_event_supersede')")
+            text("SELECT proname FROM pg_proc WHERE proname IN ('audit_row_change','refuse_change','guard_rule_version','guard_rate_rule_insert','bump_version','check_event_supersede','guard_component')")
         ).all()
     engine.dispose()
     assert left_over == []

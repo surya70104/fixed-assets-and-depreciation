@@ -85,6 +85,20 @@ class OpeningBalanceIn(BaseModel):
     evidence: str | None = None
 
 
+class ComponentOpeningIn(BaseModel):
+    basis: BasisName
+    amount: Amount = Field(description="This part's share of the gross cost brought forward")
+    accumulated_depreciation: Amount
+
+
+class ComponentIn(BaseModel):
+    code: str = Field(min_length=1, max_length=60)
+    description: str = Field(min_length=1)
+    cost: Amount
+    bases: list[BasisIn] = Field(default_factory=list, description="This part's own method, life and residual, one per basis")
+    opening_balances: list[ComponentOpeningIn] = Field(default_factory=list, description="Cut-over assets only")
+
+
 class AssetCreate(BaseModel):
     entity_id: int
     code: str = Field(min_length=1, max_length=60)
@@ -108,6 +122,10 @@ class AssetCreate(BaseModel):
     bases: list[BasisIn] = Field(default_factory=list)
     opening_balances: list[OpeningBalanceIn] = Field(
         default_factory=list, description="Cut-over assets: one opening balance per basis. Leave empty for a new asset.")
+    component_state: Literal["not_assessed", "componentised", "assessed_not_significant"] | None = None
+    component_basis: str | None = Field(default=None, description="Why no part is significant, or how the cost was split")
+    components: list[ComponentIn] = Field(
+        default_factory=list, description="Significant parts. `cost` is then the WHOLE asset; each part's cost comes out of it")
 
     @model_validator(mode="after")
     def _dates(self) -> "AssetCreate":

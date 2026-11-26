@@ -4,7 +4,9 @@ import { Badge, Banner, Field, Loading } from "../components/ui";
 import { useAsync } from "../hooks";
 import { amountAtLeast, cleanAmount, exceedsPercent, isValidAmount } from "../money";
 import { useSession } from "../session";
-import type { Asset, AssetClass, BasisName, Finding } from "../types";
+import type { Asset, AssetClass, BasisName, ComponentPolicy, Finding } from "../types";
+import ComponentFields, { componentProblems, emptyComponents, type ComponentForm } from "./ComponentFields";
+import { policyInForce } from "./ComponentThresholds";
 
 interface BasisForm {
   on: boolean;
@@ -56,6 +58,8 @@ export default function AssetForm({ classes, onChanged, onClose }: { classes: As
   const [openings, setOpenings] = useState<Record<BasisName, OpeningForm>>({
     schedule_ii: { amount: "", accumulated: "" }, ind_as: { amount: "", accumulated: "" },
   });
+  const [components, setComponents] = useState<ComponentForm>(emptyComponents);
+  const policies = useAsync(() => (entityId ? api.componentPolicies(entityId) : Promise.resolve([] as ComponentPolicy[])), [entityId]);
   const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -101,6 +105,8 @@ export default function AssetForm({ classes, onChanged, onClose }: { classes: As
     if (!m || m[2] !== "01" || Number(m[1]) !== month) problems.push(`The cut-over date must be the first day of a financial year (for example ${firstDay})`);
   }
 
+  problems.push(...componentProblems(components, cost, code, enabled, mode === "cutover"));
+
   const warnings: { key: string; text: string }[] = [];
   for (const b of enabled) {
     const f = bases[b.key];
@@ -142,11 +148,29 @@ export default function AssetForm({ classes, onChanged, onClose }: { classes: As
         opening_balances: mode === "cutover"
           ? enabled.map((b) => ({ basis: b.key, occurred_on: openingDate, amount: cleanAmount(openings[b.key].amount), accumulated_depreciation: cleanAmount(openings[b.key].accumulated) }))
           : [],
+        component_state: components.choice,
+        component_basis: components.choice === "not_assessed" ? null : components.basis.trim() || null,
+        components: components.choice === "componentised"
+          ? components.parts.map((p) => ({
+              code: p.code.trim(), description: p.description.trim(), cost: cleanAmount(p.cost),
+              bases: enabled.map((b) => ({
+                basis: b.key, method: bases[b.key].method, useful_life_years: p.bases[b.key].life.trim(), residual: cleanAmount(p.bases[b.key].residual),
+                life_justification: p.bases[b.key].lifeJust.trim() || null,
+              })),
+              opening_balances: mode === "cutover"
+                ? enabled.map((b) => ({ basis: b.key, amount: cleanAmount(p.bases[b.key].openingAmount), accumulated_depreciation: cleanAmount(p.bases[b.key].openingAccumulated) }))
+                : [],
+            }))
+          : [],
       };
       const asset = await api.registerAsset(body);
       const open = await api.findings(entityId, { status: "open" });
-      const baseIds = new Set(asset.bases.map((b) => b.id));
-      const mine = open.filter((f) => (f.subject_table === "asset_basis" && baseIds.has(f.subject_id)) || (f.subject_table === "asset" && f.subject_id === asset.id));
+      // the new asset and, if it was componentised, its parts
+      const parts = components.choice === "componentised" ? (await api.assets(entityId)).filter((x) => x.parent_asset_id === asset.id) : [];
+      const rows = [asset, ...parts];
+      const baseIds = new Set(rows.flatMap((x) => x.bases.map((b) => b.id)));
+      const assetIds = new Set(rows.map((x) => x.id));
+      const mine = open.filter((f) => (f.subject_table === "asset_basis" && baseIds.has(f.subject_id)) || (f.subject_table === "asset" && assetIds.has(f.subject_id)));
       setCreated({ asset, findings: mine });
       onChanged();
     } catch (err) {
@@ -162,6 +186,7 @@ export default function AssetForm({ classes, onChanged, onClose }: { classes: As
     setCode("");
     setDescription("");
     setCost("");
+    setComponents(emptyComponents());
   }
 
   if (created) {
@@ -175,7 +200,7 @@ export default function AssetForm({ classes, onChanged, onClose }: { classes: As
         ) : (
           <div className="stack" aria-label="Findings raised">
             <Banner tone="warn" title={`${created.findings.length} finding(s) raised`}>
-              These are kept until the cause is fixed. Open the asset and add a justification to clear them.
+              These are kept until the cause is fixed. Open the asset to add the missing justification or component assessment.
             </Banner>
             {created.findings.map((f) => (
               <div key={f.id} className="finding-row">
@@ -291,6 +316,9 @@ export default function AssetForm({ classes, onChanged, onClose }: { classes: As
           </fieldset>
         );
       })}
+
+      <ComponentFields form={components} onChange={setComponents} cost={cost} bases={enabled} cutover={mode === "cutover"}
+        policy={cls ? policyInForce(policies.data ?? [], cls.id) : null} standardLife={standardLife} />
 
       <fieldset>
         <legend>Tax and shifts</legend>

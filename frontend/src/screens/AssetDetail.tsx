@@ -6,6 +6,7 @@ import { useAsync } from "../hooks";
 import { cleanAmount, isValidAmount } from "../money";
 import { useSession } from "../session";
 import type { Asset, AssetEvent, Basis } from "../types";
+import ComponentPanel from "./ComponentPanel";
 
 const EVENT_TYPES = [
   { value: "improve", label: "Improvement (capitalised)" },
@@ -37,10 +38,12 @@ export default function AssetDetail({ assetId, onChanged }: { assetId: number; o
   const events = useAsync(() => api.events(assetId), [assetId]);
   const open = useAsync(() => (entityId ? api.findings(entityId, { status: "open" }) : Promise.resolve([])), [entityId, assetId]);
   const [recording, setRecording] = useState(false);
+  const [revision, setRevision] = useState(0); // an event can change the component answer without changing the asset row
   const [correcting, setCorrecting] = useState<AssetEvent | null>(null);
   const [rederived, setRederived] = useState<{ before: Asset; after: Asset; reason: string } | null>(null);
 
   function refresh() {
+    setRevision((n) => n + 1);
     asset.reload();
     events.reload();
     open.reload();
@@ -70,7 +73,7 @@ export default function AssetDetail({ assetId, onChanged }: { assetId: number; o
       </div>
 
       <dl className="facts">
-        <div><dt>Cost</dt><dd><Money value={a.cost} /></dd></div>
+        <div><dt>{a.component_state === "componentised" ? "Cost of the main part" : "Cost"}</dt><dd><Money value={a.cost} /></dd></div>
         <div><dt>Tax block class</dt><dd>{a.block_class_code ?? "–"} <span className="hint">(a link only: the asset holds no tax value)</span></dd></div>
         <div><dt>Shift</dt><dd>{a.shift_type}</dd></div>
         <div><dt>Additional depreciation</dt><dd>{a.is_additional_dep_eligible ? "Eligible" : "Not eligible"}</dd></div>
@@ -86,6 +89,8 @@ export default function AssetDetail({ assetId, onChanged }: { assetId: number; o
           ))}
         </Section>
       )}
+
+      <ComponentPanel key={revision} asset={a} onChanged={refresh} />
 
       <Section title="Books bases">
         {a.bases.length === 0 ? <p className="muted">No basis recorded.</p> : a.bases.map((b) => <BasisRow key={b.id} asset={a} basis={b} canEdit={canWrite} onSaved={refresh} />)}

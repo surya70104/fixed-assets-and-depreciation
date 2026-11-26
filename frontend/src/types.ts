@@ -70,7 +70,7 @@ export interface Asset {
   schedule_ii_class_code: string | null;
   block_class_code: string | null;
   business_use_pct: string;
-  is_component: boolean;
+  is_component: boolean; parent_asset_id: number | null;
   component_state: ComponentState;
   component_basis: string | null;
   version: number;
@@ -305,4 +305,29 @@ export interface ReconRunSummary {
 export interface ReconRun extends ReconRunSummary {
   open_findings_now: number;
   by_class: { asset_class_id: number | null; class_code: string; lines: ReconLine[] }[];
+}
+
+
+
+export interface ComponentPolicy {
+  id: number; entity_id: number; asset_class_id: number; effective_from: string; cost_threshold: string;
+  part_pct_guidance: string | null; note: string | null;
+}
+
+export interface ComponentShare { asset_id: number; code: string; description: string; cost: string; share_pct: string; disposed_on: string | null }
+
+export interface ComponentRow {
+  asset_id: number; code: string; description: string; asset_class_id: number; class_code: string; component_state: ComponentState;
+  component_basis: string | null; check: "not_configured" | "below_threshold" | "needs_assessment" | "assessed" | "disposed";
+  main_part_cost: string; whole_cost: string; cost_threshold: string | null; part_pct_guidance: string | null;
+  policy_effective_from: string | null; components: ComponentShare[]; assessed_cost: string | null;
+  cost_changed_since_assessment: boolean; finding_id: number | null;
+}
+
+export interface ComponentStatus {
+  entity_id: number; as_on: string; needs_assessment: number; not_configured: number; not_configured_classes: string[]; rows: ComponentRow[];
+}
+
+export interface ComponentAssessment {
+  id: number; asset_id: number; state: ComponentState; basis_text: string | null; assessed_on: string; whole_cost: string; cost_threshold: string | null;
 }

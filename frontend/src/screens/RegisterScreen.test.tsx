@@ -8,6 +8,7 @@ import RegisterScreen from "./RegisterScreen";
 const routes = () => ({
   "GET /api/asset-classes": [classPM, classSW],
   "GET /api/assets": assets,
+  "GET /api/component-status": { entity_id: 1, as_on: "2026-11-26", needs_assessment: 0, not_configured: 0, not_configured_classes: [], rows: [] },
   "GET /api/book-depreciation": { fy_label: "2026-27", assets_with_errors: 1, rows: bookRows },
   "GET /api/rule-sets/schedule_ii/rules": scheduleRules,
   "GET /api/rule-sets/it_block_rates/rules": blockRules("Rules 1962", "2020-04-01", null),

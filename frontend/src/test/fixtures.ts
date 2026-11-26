@@ -19,7 +19,7 @@ export const asset = (over: Partial<Asset> = {}): Asset => ({
   id: 1, entity_id: 1, code: "PM-001", description: "CNC lathe", asset_class_id: 10, asset_category: "ppe", location: "Plant 1", quantity: "1.000",
   cost: "1000000.00", invoice_ref: null, acquired_on: "2026-04-20", available_for_use_on: "2026-05-10", put_to_use_on: "2026-05-10", disposed_on: null,
   shift_type: "single", is_additional_dep_eligible: false, schedule_ii_class_code: "PM_GENERAL", block_class_code: "PM_GENERAL", business_use_pct: "100.00",
-  is_component: false, component_state: "not_assessed", component_basis: null, version: 3, bases: [basis(), basis({ id: 101, basis: "ind_as" })], open_findings: 0, ...over,
+  is_component: false, parent_asset_id: null, component_state: "not_assessed", component_basis: null, version: 3, bases: [basis(), basis({ id: 101, basis: "ind_as" })], open_findings: 0, ...over,
 });
 
 export const assets: Asset[] = [

@@ -3,7 +3,7 @@
 One asset, three ledgers (Schedule II, Ind AS, income-tax block), and every statutory output generated from them.
 See `STAGE_0_ANALYSIS.md` for the plan and `docs/UNRESOLVED_QUESTIONS_REGISTER.md` for the researched open questions.
 
-**Status: Stages 1-7 complete (foundation, rule library, asset register, books depreciation, tax blocks, reconciliation to the locked Trial Balance, and the Pass 1 screens: Register, Blocks, Reconciliation). Pass 2 (Verification, CWIP, Outputs) is not built yet.**
+**Status: Pass 1 (Stages 1-7) and Stage 8 (component accounting) complete. Verification, CWIP and Outputs (Stages 9-15) are not built yet. See `docs/COMPONENT_CONVENTIONS.md`.**
 
 ## What is in the folder
 | Path | What it is |
@@ -39,6 +39,9 @@ cd frontend ; npm install ; npm test ; npm run dev     # opens on http://localho
 ```
 
 ## See the screens (Stage 7)
+After updating the code, bring your database up to date once: `cd backend ; .venv\Scripts\alembic upgrade head`.
+The **Role** dropdown is a testing switch, not a real sign-in: do not host the app for others while it is there.
+
 ```powershell
 # 1. Fill the database with a demo company (once; it refuses to run twice on the same company)
 cd backend ; .venv\Scripts\python scripts\seed_demo.py          # creates company DEMO-FA; --code OTHER makes another one

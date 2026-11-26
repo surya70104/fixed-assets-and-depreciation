@@ -12,7 +12,7 @@ from app.db import get_db
 from app.models import Asset, AssetBasis, AssetClass, AppUser, Finding
 from app.schemas_assets import AssetClassCreate, AssetClassOut, AssetCreate, AssetOut, BasisIn, BasisOut
 from app.services import assets as service
-from app.services.assets import AssetData, BasisData, OpeningBalanceData
+from app.services.assets import AssetData, BasisData, ComponentData, ComponentOpeningData, OpeningBalanceData
 
 router = APIRouter(prefix="/api")
 Db = Annotated[Session, Depends(get_db)]
@@ -48,7 +48,10 @@ def register_asset(body: AssetCreate, db: Db, user: Annotated[AppUser, Depends(w
     """Register an asset. For a cut-over asset (already in use before you started), give `opening_balances`;
     for a new asset give `acquired_on` / `put_to_use_on` and the matching events are recorded for you."""
     data = AssetData(
-        **body.model_dump(exclude={"bases", "opening_balances"}),
+        **body.model_dump(exclude={"bases", "opening_balances", "components"}),
+        components=[ComponentData(
+            code=c.code, description=c.description, cost=c.cost, bases=[BasisData(**b.model_dump()) for b in c.bases],
+            opening_balances=[ComponentOpeningData(**o.model_dump()) for o in c.opening_balances]) for c in body.components],
         bases=[BasisData(**b.model_dump()) for b in body.bases],
         opening_balances=[OpeningBalanceData(**o.model_dump()) for o in body.opening_balances],
     )

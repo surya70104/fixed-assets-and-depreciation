@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import datetime as dt
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -170,6 +170,8 @@ def run_reconciliation(
             closing_wdv=line.closing_wdv, residual=result.residual, disposed_in_year=disposed,
             consideration=line.consideration if disposed else None, active=line.closing_cost > 0))
 
+    facts = _whole_asset_additions(facts, {row.asset.id: row.asset for row in rows})
+
     # ---- the locked trial balance, summed per class through the mappings ----------------------------------------------
     by_code: dict[str, TrialBalanceLine] = {l.account_code: l for l in tb.lines}
     led: dict[int, ClassLedgerAcc] = defaultdict(ClassLedgerAcc)
@@ -299,6 +301,25 @@ def run_reconciliation(
     db.flush()
     db.refresh(run)
     return RunOutcome(run, stored, {f.id: f for f in live.values()})
+
+
+def _whole_asset_additions(facts: list[engine.AssetFact], assets: dict[int, Asset]) -> list[engine.AssetFact]:
+    """A motor is not a small purchase because it is booked as a component: its additions count with its asset's."""
+    parts: dict[int, Decimal] = defaultdict(lambda: Decimal(0))
+    present = {f.asset_id for f in facts}
+    for f in facts:
+        a = assets[f.asset_id]
+        if a.is_component and a.parent_asset_id in present:
+            parts[a.parent_asset_id] += f.additions
+    out = []
+    for f in facts:
+        a = assets[f.asset_id]
+        if a.is_component and a.parent_asset_id in present:
+            f = replace(f, threshold_additions=Decimal(0))
+        elif f.asset_id in parts:
+            f = replace(f, threshold_additions=f.additions + parts[f.asset_id])
+        out.append(f)
+    return out
 
 
 def _check_counts(lines) -> dict[str, dict[str, int]]:

@@ -519,3 +519,53 @@ class ReconLine(Base):
     created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     version: Mapped[int] = mapped_column(Integer, server_default="1")
+
+
+class ComponentPolicy(Base):
+    """The cost above which assets of a class must be assessed for components (Stage 8). Effective-dated and append-only.
+    There is no default: no row means "threshold not configured"."""
+
+    __tablename__ = "component_policy"
+    __mapper_args__ = {"eager_defaults": True}
+    __table_args__ = (
+        CheckConstraint("cost_threshold >= 0", name="threshold_not_negative"),
+        CheckConstraint("part_pct_guidance IS NULL OR (part_pct_guidance > 0 AND part_pct_guidance <= 100)", name="pct_range"),
+        Index("ix_component_policy_class", "asset_class_id", "effective_from"),
+    )
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"))
+    asset_class_id: Mapped[int] = mapped_column(ForeignKey("asset_class.id"))
+    effective_from: Mapped[dt.date] = mapped_column(Date)
+    cost_threshold: Mapped[Decimal] = mapped_column(Money)  # an asset costing MORE than this must be assessed
+    part_pct_guidance: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))  # guidance only: a person decides significance
+    note: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    version: Mapped[int] = mapped_column(Integer, server_default="1", server_onupdate=FetchedValue())
+
+
+class ComponentAssessment(Base):
+    """One recorded decision about an asset's components. Append-only: the asset carries the latest state."""
+
+    __tablename__ = "component_assessment"
+    __mapper_args__ = {"eager_defaults": True}
+    __table_args__ = (
+        ForeignKeyConstraint(["asset_id", "entity_id"], ["asset.id", "asset.entity_id"], name="fk_component_assessment_asset_entity"),
+        CheckConstraint(_in("state", COMPONENT_STATES), name="state"),
+        CheckConstraint("state <> 'assessed_not_significant' OR length(trim(coalesce(basis_text, ''))) > 0",
+                        name="not_significant_needs_basis"),
+        Index("ix_component_assessment_asset", "asset_id"),
+    )
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"))
+    asset_id: Mapped[int] = mapped_column(BigInteger)
+    state: Mapped[str] = mapped_column(String(30))
+    basis_text: Mapped[str | None] = mapped_column(Text)
+    assessed_on: Mapped[dt.date] = mapped_column(Date)
+    whole_cost: Mapped[Decimal] = mapped_column(Money)  # the whole asset's cost when the decision was recorded
+    cost_threshold: Mapped[Decimal | None] = mapped_column(Money)  # the threshold in force then (NULL = none configured)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    version: Mapped[int] = mapped_column(Integer, server_default="1", server_onupdate=FetchedValue())

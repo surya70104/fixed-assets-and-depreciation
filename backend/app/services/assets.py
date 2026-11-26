@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -14,6 +14,7 @@ from app.errors import ServiceError, not_found
 from app.models import Asset, AssetBasis, AssetClass, Entity
 from app.rules import library as rules
 from app.rules.library import INCOME_TAX_BLOCK_RATES, SCHEDULE_II, RuleNotFoundError
+from app.services import components
 from app.services.events import EventData, post_event
 
 
@@ -113,6 +114,24 @@ class OpeningBalanceData:
 
 
 @dataclass
+class ComponentOpeningData:
+    basis: str
+    amount: Decimal
+    accumulated_depreciation: Decimal
+
+
+@dataclass
+class ComponentData:
+    """One significant part entered together with its asset. Dates, class, block, shift and location come from the asset."""
+
+    code: str
+    description: str
+    cost: Decimal
+    bases: list[BasisData] = field(default_factory=list)
+    opening_balances: list[ComponentOpeningData] = field(default_factory=list)
+
+
+@dataclass
 class AssetData:
     entity_id: int
     code: str
@@ -135,9 +154,97 @@ class AssetData:
     is_component: bool = False
     bases: list[BasisData] = field(default_factory=list)
     opening_balances: list[OpeningBalanceData] = field(default_factory=list)
+    component_state: str | None = None  # None = work it out: componentised when parts are given, else not_assessed
+    component_basis: str | None = None
+    components: list[ComponentData] = field(default_factory=list)  # `cost` is then the WHOLE asset; the parts come out of it
+
+
+# ------------------------------------------------------------------------------------------------ component split ---
+def _split(data: AssetData) -> tuple[AssetData, list[AssetData]]:
+    """Take each component's cost (and opening balances) out of the whole asset. Returns (main part, component rows)."""
+    parts = data.components
+    codes = [data.code] + [p.code for p in parts]
+    if len(set(codes)) != len(codes):
+        raise ServiceError(422, "The asset and each of its components need different codes")
+    if any(p.cost <= 0 for p in parts):
+        raise ServiceError(422, "Each component needs a cost above zero")
+    parts_cost = sum((p.cost for p in parts), Decimal(0))
+    if parts_cost >= data.cost:
+        raise ServiceError(422, f"The components cost {parts_cost} in total, which must be LESS than the whole asset's cost "
+                                f"{data.cost}: the main part keeps the rest")
+    wanted_bases = {b.basis for b in data.bases}
+    openings = {o.basis: o for o in data.opening_balances}
+    for part in parts:
+        if {b.basis for b in part.bases} != wanted_bases or len(part.bases) != len(wanted_bases):
+            raise ServiceError(422, f"Component {part.code!r} needs one entry for each books basis of the asset: "
+                                    f"{sorted(wanted_bases)}")
+        given = [o.basis for o in part.opening_balances]
+        if set(given) != set(openings) or len(given) != len(openings):
+            raise ServiceError(422, f"Component {part.code!r}: give an opening balance for exactly the bases the asset has one "
+                                    f"for: {sorted(openings)}" if openings else
+                               f"Component {part.code!r}: a new asset's components take no opening balances")
+        for o in part.opening_balances:
+            if o.accumulated_depreciation > o.amount:
+                raise ServiceError(422, f"Component {part.code!r}, {o.basis}: accumulated depreciation exceeds its cost")
+
+    main_openings: list[OpeningBalanceData] = []
+    for basis, whole in openings.items():
+        amount = sum((o.amount for p in parts for o in p.opening_balances if o.basis == basis), Decimal(0))
+        accumulated = sum((o.accumulated_depreciation for p in parts for o in p.opening_balances if o.basis == basis), Decimal(0))
+        left, left_acc = whole.amount - amount, whole.accumulated_depreciation - accumulated
+        if left <= 0 or left_acc < 0 or left_acc > left:
+            raise ServiceError(422, f"{basis}: the components take {amount} of cost and {accumulated} of accumulated depreciation "
+                                    f"out of {whole.amount} and {whole.accumulated_depreciation}, which does not leave a valid "
+                                    "main part")
+        main_openings.append(replace(whole, amount=left, accumulated_depreciation=left_acc))
+
+    main = replace(data, cost=data.cost - parts_cost, opening_balances=main_openings, components=[],
+                   component_state="componentised")
+    rows = [replace(
+        data, code=part.code, description=part.description, cost=part.cost, bases=part.bases, components=[],
+        component_state=None, component_basis=None, is_component=True,
+        opening_balances=[replace(openings[o.basis], amount=o.amount, accumulated_depreciation=o.accumulated_depreciation)
+                          for o in part.opening_balances]) for part in parts]
+    return main, rows
+
+
+def _check_component_state(data: AssetData) -> None:
+    if data.components:
+        if data.component_state not in (None, "componentised"):
+            raise ServiceError(422, "An asset entered with components is componentised")
+    elif data.component_state == "componentised":
+        raise ServiceError(422, "A componentised asset needs its components listed")
+    elif data.component_state == "assessed_not_significant" and len((data.component_basis or "").strip()) < 10:
+        raise ServiceError(422, "'Assessed, not significant' needs a written basis of at least 10 characters")
 
 
 def register_asset(db: Session, user_id: int | None, data: AssetData) -> Asset:
+    """Register one asset, with its components if any, as one piece of work."""
+    if data.is_component:
+        raise ServiceError(422, "A component is registered together with its asset (send `components` when the asset is first "
+                                "entered). Adding one to an existing asset would count its cost twice.")
+    _check_component_state(data)
+    if data.components:
+        main, rows = _split(data)
+    else:
+        main, rows = data, []
+
+    db.info[components.DEFER_KEY] = True  # check the findings once, when the asset and all its parts exist
+    try:
+        asset = _register_one(db, user_id, main)
+        for row in rows:
+            _register_one(db, user_id, replace(row, parent_asset_id=asset.id))
+    finally:
+        db.info.pop(components.DEFER_KEY, None)
+
+    if asset.component_state != "not_assessed":
+        components.record_history(db, user_id, asset, asset.component_state, asset.component_basis)
+    components.sync_asset(db, asset, user_id)
+    db.refresh(asset)
+    return asset
+
+
+def _register_one(db: Session, user_id: int | None, data: AssetData) -> Asset:
     get_entity(db, data.entity_id)
     cls = db.get(AssetClass, data.asset_class_id)
     if cls is None or cls.entity_id != data.entity_id:
@@ -169,6 +276,8 @@ def register_asset(db: Session, user_id: int | None, data: AssetData) -> Asset:
         cost=data.cost, shift_type=data.shift_type, is_additional_dep_eligible=data.is_additional_dep_eligible,
         schedule_ii_class_code=schedule_ii, block_class_code=block_class, business_use_pct=data.business_use_pct,
         parent_asset_id=data.parent_asset_id, is_component=data.is_component, created_by=user_id,
+        component_state=data.component_state or "not_assessed",
+        component_basis=(data.component_basis or "").strip() or None if data.component_state not in (None, "not_assessed") else None,
         acquired_on=data.acquired_on if cut_over else None,
         put_to_use_on=data.put_to_use_on if cut_over else None,
         available_for_use_on=(data.available_for_use_on or data.put_to_use_on) if cut_over else None,

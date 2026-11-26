@@ -104,6 +104,9 @@ class AssetFact:
     disposed_in_year: bool
     consideration: Decimal | None  # None = a disposal with no consideration recorded
     active: bool  # not disposed and still on the books
+    # What the capitalisation threshold is tested against, when it differs from `additions`: for an asset with components it is
+    # the whole asset's additions, and for a component it is zero (it is tested as part of its asset).
+    threshold_additions: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -318,13 +321,14 @@ def reconcile(
                                 "Set it with PATCH /api/entities/{id}.")
     else:
         for a in sorted(assets, key=lambda x: x.code):
-            if ZERO < a.additions < config.capitalisation_threshold:
+            tested = a.additions if a.threshold_additions is None else a.threshold_additions
+            if ZERO < tested < config.capitalisation_threshold:
                 out.flag(check=CHECK_THRESHOLD, class_id=a.class_id, label=f"{a.code} - addition", item="addition",
-                         amount=a.additions, finding_type=F_BELOW_THRESHOLD, subject=("asset", a.asset_id),
+                         amount=tested, finding_type=F_BELOW_THRESHOLD, subject=("asset", a.asset_id),
                          key=f"{CHECK_THRESHOLD}:addition:asset-{a.asset_id}",
-                         message=(f"{_inr(a.additions)} was capitalised but the capitalisation threshold is "
+                         message=(f"{_inr(tested)} was capitalised but the capitalisation threshold is "
                                   f"{_inr(config.capitalisation_threshold)}: possible revenue expenditure capitalised"),
-                         details={"addition": str(_q(a.additions)), "threshold": str(_q(config.capitalisation_threshold))})
+                         details={"addition": str(_q(tested)), "threshold": str(_q(config.capitalisation_threshold))})
 
     # ---- 4a. disposals with no consideration -------------------------------------------------------------------------
     for a in sorted(assets, key=lambda x: x.code):

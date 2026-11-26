@@ -2,6 +2,7 @@
 import type {
   Asset, AssetClass, AssetEvent, Basis, BasisName, Block, BlockCompute, BookRow, Entity, EntityBook, EntityRecompute, Finding,
   LedgerRole, Mapping, Me, ReconRun, ReconRunSummary, RuleInfo, TrialBalance,
+  ComponentAssessment, ComponentPolicy, ComponentState, ComponentStatus,
 } from "./types";
 
 export class ApiError extends Error {
@@ -86,6 +87,14 @@ export const api = {
   events: (assetId: number) => get<AssetEvent[]>(`/api/assets/${assetId}/events`),
   postEvent: (assetId: number, body: Record<string, unknown>) => request<AssetEvent>("POST", `/api/assets/${assetId}/events`, body),
   correctEvent: (eventId: number, body: Record<string, unknown>) => request<AssetEvent>("POST", `/api/events/${eventId}/correct`, body),
+
+  componentStatus: (entityId: number) => get<ComponentStatus>("/api/component-status", { entity_id: entityId }),
+  refreshComponents: (entityId: number) => request<ComponentStatus>("POST", `/api/component-status/refresh${qs({ entity_id: entityId })}`),
+  componentPolicies: (entityId: number) => get<ComponentPolicy[]>("/api/component-policies", { entity_id: entityId }),
+  setComponentPolicy: (body: Record<string, unknown>) => request<ComponentPolicy>("POST", "/api/component-policies", body),
+  assessComponents: (assetId: number, body: { state: ComponentState; basis: string | null }) =>
+    request<ComponentAssessment>("POST", `/api/assets/${assetId}/component-assessment`, body),
+  componentHistory: (assetId: number) => get<ComponentAssessment[]>(`/api/assets/${assetId}/component-assessments`),
 
   bookDepreciation: (entityId: number, fy: number) =>
     get<EntityBook & { rows: BookRow[] }>("/api/book-depreciation", { entity_id: entityId, fy_start_year: fy }),
