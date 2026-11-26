@@ -3,7 +3,7 @@
 One asset, three ledgers (Schedule II, Ind AS, income-tax block), and every statutory output generated from them.
 See `STAGE_0_ANALYSIS.md` for the plan and `docs/UNRESOLVED_QUESTIONS_REGISTER.md` for the researched open questions.
 
-**Status: Pass 1 (Stages 1-7) and Stages 8-10 (component accounting, physical verification, revaluation/impairment and title deeds) complete. Stages 11-15 (CWIP, CARO pack, Schedule III note, deferred tax, Outputs) are not built yet. See `docs/COMPONENT_CONVENTIONS.md`, `docs/VERIFICATION_CONVENTIONS.md` and `docs/REVALUATION_AND_TITLE_CONVENTIONS.md`.**
+**Status: Pass 1 (Stages 1-7) and Stages 8-10 (component accounting, physical verification, revaluation/impairment and title deeds) complete. Stages 11-15 (CWIP, CARO pack, Schedule III note, deferred tax, Outputs) are not built yet. See `docs/COMPONENT_CONVENTIONS.md`, `docs/VERIFICATION_CONVENTIONS.md` and `docs/REVALUATION_AND_TITLE_CONVENTIONS.md`.** Freehold land is supported as a class that is never depreciated.
 
 ## What is in the folder
 | Path | What it is |

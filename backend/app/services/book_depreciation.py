@@ -159,7 +159,7 @@ def compute_asset(
     events = effective_events(db, asset.id)
     results: list[BasisResult] = []
     for row in bases:
-        if row.useful_life_years is None:
+        if row.useful_life_years is None and row.method != "not_depreciated":
             raise ServiceError(422, f"Asset {asset.code!r}, basis {row.basis}: a useful life is required to compute depreciation")
         spec, asset_input, multiplier = build_inputs(db, asset, row, events, fy_start_year, month)
         try:

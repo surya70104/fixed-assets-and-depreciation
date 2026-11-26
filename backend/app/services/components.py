@@ -38,6 +38,7 @@ BELOW = "below_threshold"
 NEEDS = "needs_assessment"
 ASSESSED = "assessed"
 DISPOSED = "disposed"
+NOT_APPLICABLE = "not_applicable"  # freehold land: nothing is depreciated, so there is nothing to componentise
 
 DEFER_KEY = "defer_component_sync"  # set on db.info while an asset and its components are being created together
 MIN_BASIS_LENGTH = 10
@@ -119,6 +120,8 @@ def evaluate(db: Session, asset: Asset, *, on: dt.date | None = None) -> Compone
     policy = policy_in_force(db, asset.asset_class_id, on)
     if asset.disposed_on is not None:
         check = DISPOSED
+    elif cls is not None and cls.is_land:
+        check, policy = NOT_APPLICABLE, None
     elif asset.component_state != "not_assessed":
         check = ASSESSED
     elif policy is None:
@@ -208,6 +211,8 @@ def set_policy(
     cls = db.get(AssetClass, asset_class_id)
     if cls is None or cls.entity_id != entity_id:
         raise ServiceError(422, f"Asset class {asset_class_id} does not exist for entity {entity_id}")
+    if cls.is_land:
+        raise ServiceError(422, f"Class {cls.code} is freehold land, which is not depreciated: it takes no component threshold")
     policy = ComponentPolicy(
         entity_id=entity_id, asset_class_id=asset_class_id, effective_from=effective_from, cost_threshold=cost_threshold,
         part_pct_guidance=part_pct_guidance, note=(note or "").strip() or None, created_by=user_id)
@@ -241,6 +246,8 @@ def assess(db: Session, user_id: int | None, asset: Asset, *, state: str, basis:
         raise ServiceError(422, f"{asset.code} is itself a component: assess the whole asset it belongs to")
     if asset.disposed_on is not None:
         raise ServiceError(409, f"{asset.code} was disposed of on {asset.disposed_on}; there is nothing left to assess")
+    if db.get(AssetClass, asset.asset_class_id).is_land:
+        raise ServiceError(422, f"{asset.code} is freehold land, which is not depreciated: there is nothing to assess")
     live = components_of(db, asset.id, live_only=True)
 
     if state == "componentised":

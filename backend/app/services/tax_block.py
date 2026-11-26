@@ -21,7 +21,7 @@ from app.engines.tax_block import (
     Addition, BlockInput, BlockResult, Deduction, TaxEngineError, TaxParams, compute_block, tax_year_bounds,
 )
 from app.errors import ServiceError, not_found
-from app.models import Asset, Block, Entity
+from app.models import Asset, AssetClass, Block, Entity
 from app.rules import library as rules
 from app.rules.library import INCOME_TAX_BLOCK_RATES, RuleNotFoundError
 from app.services.assets import get_entity
@@ -234,9 +234,10 @@ def recompute_entity_year(db: Session, entity_id: int, tax_year_start: int) -> E
     have = {b.block_class_code for b in blocks}
     missing: dict[str, list[str]] = {}
     unclassed: list[str] = []
+    land = set(db.scalars(select(AssetClass.id).where(AssetClass.entity_id == entity_id, AssetClass.is_land)))
     for asset in db.scalars(select(Asset).where(Asset.entity_id == entity_id).order_by(Asset.code)):
         busy = any(e.event_type in TAX_TYPES_IN_YEAR and start <= e.occurred_on <= end for e in effective_events(db, asset.id))
-        if not busy:
+        if not busy or asset.asset_class_id in land:  # freehold land is never in a tax block: nothing is missing
             continue
         if not asset.block_class_code:
             unclassed.append(asset.code)

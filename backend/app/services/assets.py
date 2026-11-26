@@ -53,14 +53,21 @@ def _flush(db: Session, message: str) -> None:
 # ------------------------------------------------------------------------------------------------ classes -----------
 def create_asset_class(
     db: Session, user_id: int | None, *, entity_id: int, code: str, name: str, asset_category: str,
-    schedule_ii_class_code: str | None, block_class_code: str | None, is_immovable: bool = False,
+    schedule_ii_class_code: str | None, block_class_code: str | None, is_immovable: bool = False, is_land: bool = False,
 ) -> AssetClass:
     get_entity(db, entity_id)
+    if is_land:
+        if asset_category != "ppe":
+            raise ServiceError(422, "Freehold land is property, plant and equipment (a lease of land is a right-of-use asset)")
+        if schedule_ii_class_code or block_class_code:
+            raise ServiceError(422, "Freehold land has no Schedule II life and no income-tax block: leave both empty")
+        is_immovable = True
     _check_rule_code(db, SCHEDULE_II, schedule_ii_class_code, "Schedule II class")
     _check_rule_code(db, INCOME_TAX_BLOCK_RATES, block_class_code, "Block class")
     cls = AssetClass(
         entity_id=entity_id, code=code, name=name, asset_category=asset_category,
         schedule_ii_class_code=schedule_ii_class_code, block_class_code=block_class_code, is_immovable=is_immovable,
+        is_land=is_land,
     )
     db.add(cls)
     _flush(db, f"Asset class {code!r} could not be created (is the code already used for this entity?)")
@@ -84,6 +91,13 @@ def upsert_basis(db: Session, user_id: int | None, asset: Asset, data: BasisData
     if data.life_source not in (None, "regulator_notified"):
         raise ServiceError(422, "life_source can only be set to 'regulator_notified'; otherwise it is worked out "
                                 "by comparing the life with Schedule II")
+    if db.get(AssetClass, asset.asset_class_id).is_land:
+        if data.method != "not_depreciated":
+            raise ServiceError(422, f"{asset.code} is freehold land, which is never depreciated: use the 'not_depreciated' method")
+        if data.useful_life_years is not None or data.residual != 0 or data.start_on is not None or data.life_source:
+            raise ServiceError(422, "Land that is not depreciated has no useful life, residual value or depreciation start date")
+    elif data.method == "not_depreciated":
+        raise ServiceError(422, "Only an asset in a freehold land class can be left undepreciated")
     basis = db.scalars(select(AssetBasis).where(AssetBasis.asset_id == asset.id, AssetBasis.basis == data.basis)).first()
     if basis is None:
         basis = AssetBasis(entity_id=asset.entity_id, asset_id=asset.id, basis=data.basis, method=data.method, created_by=user_id)
@@ -223,6 +237,9 @@ def register_asset(db: Session, user_id: int | None, data: AssetData) -> Asset:
     if data.is_component:
         raise ServiceError(422, "A component is registered together with its asset (send `components` when the asset is first "
                                 "entered). Adding one to an existing asset would count its cost twice.")
+    land_class = db.get(AssetClass, data.asset_class_id)
+    if land_class is not None and land_class.is_land and (data.components or data.component_state not in (None, "not_assessed")):
+        raise ServiceError(422, "Freehold land is not depreciated, so it has no components to assess")
     _check_component_state(data)
     if data.components:
         main, rows = _split(data)
@@ -258,6 +275,12 @@ def _register_one(db: Session, user_id: int | None, data: AssetData) -> Asset:
             raise ServiceError(422, f"Parent asset {data.parent_asset_id} does not exist for entity {data.entity_id}")
     if data.is_component and data.parent_asset_id is None:
         raise ServiceError(422, "A component needs a parent_asset_id")
+
+    if cls.is_land:
+        if data.components or data.is_component or data.component_state not in (None, "not_assessed"):
+            raise ServiceError(422, "Freehold land is not depreciated, so it has no components to assess")
+        if data.schedule_ii_class_code or data.block_class_code or data.is_additional_dep_eligible or data.shift_type != "single":
+            raise ServiceError(422, "Freehold land has no Schedule II line, tax block, additional depreciation or shift working")
 
     schedule_ii = data.schedule_ii_class_code or cls.schedule_ii_class_code
     block_class = data.block_class_code or cls.block_class_code

@@ -230,7 +230,7 @@ function GroupRows({ title, assets, cells, checks, codeById, onOpen }: {
             )}
             <td>{a.block_class_code ? <Badge tone="muted" title="The asset's link to its income-tax block. The tax value lives on the block, not here.">{a.block_class_code}</Badge> : <span className="muted">{"–"}</span>}</td>
             <td>
-              {a.is_component ? <Badge tone="info">Component</Badge> : (
+              {a.is_component ? <Badge tone="info">Component</Badge> : checks.get(a.id)?.check === "not_applicable" ? <span className="small muted">Not depreciated (land)</span> : (
                 <>
                   <Badge tone={a.component_state !== "not_assessed" ? "ok" : checks.get(a.id)?.check === "needs_assessment" ? "bad" : "warn"}>{COMPONENT_LABEL[a.component_state]}</Badge>
                   {CHECK_NOTE[checks.get(a.id)?.check ?? "assessed"] && <div className="small muted">{CHECK_NOTE[checks.get(a.id)!.check]}</div>}

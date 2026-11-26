@@ -54,7 +54,7 @@ export default function ValueAndTitles({ classes, onChanged }: { classes: AssetC
         <div className="row wrap">
           {classes.map((c) => (
             <label key={c.id} className="check">
-              <input type="checkbox" checked={c.is_immovable} disabled={!canWrite} onChange={(e) => mark(c, e.target.checked)} aria-label={`${c.code} is immovable property`} /> {c.code} {"–"} {c.name}
+              <input type="checkbox" checked={c.is_immovable} disabled={!canWrite || c.is_land} onChange={(e) => mark(c, e.target.checked)} aria-label={`${c.code} is immovable property`} /> {c.code} {"–"} {c.name}
             </label>
           ))}
         </div>

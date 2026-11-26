@@ -36,6 +36,7 @@ class AssetClassCreate(BaseModel):
     schedule_ii_class_code: str | None = Field(default=None, description="A code from the Schedule II rule set, e.g. PM_GENERAL")
     block_class_code: str | None = Field(default=None, description="A code from the block-rate rule set, e.g. PM_GENERAL")
     is_immovable: bool = Field(default=False, description="Land or buildings: each asset must answer the title-deed question")
+    is_land: bool = Field(default=False, description="Freehold land: never depreciated. PPE only, no Schedule II line or tax block")
 
 
 class AssetClassOut(BaseModel):
@@ -48,12 +49,14 @@ class AssetClassOut(BaseModel):
     schedule_ii_class_code: str | None
     block_class_code: str | None
     is_immovable: bool
+    is_land: bool
 
 
 # ----------------------------------------------------------------------------------------------- bases ------------
 class BasisIn(BaseModel):
     basis: BasisName
-    method: Literal["straight_line", "written_down"]
+    method: Literal["straight_line", "written_down", "not_depreciated"] = Field(
+        description="'not_depreciated' is for freehold land classes only: no useful life, residual 0")
     useful_life_years: Annotated[Decimal, Field(gt=0, le=200)] | None = None
     life_justification: str | None = None
     residual: Amount = Decimal("0")

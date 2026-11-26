@@ -213,6 +213,9 @@ def run_reconciliation(
     figures = []
     for cid in sorted(class_ids, key=lambda i: classes[i].code if i in classes else ""):
         r, l = reg.get(cid, {}), led.get(cid, ClassLedgerAcc())
+        # land normally has no accumulated depreciation account. That is nil, not missing - unless the register says otherwise.
+        if classes[cid].is_land and l.accumulated is None and l.gross is not None and not r.get("accumulated"):
+            l = replace(l, accumulated=Decimal(0))
         figures.append(engine.ClassFigures(
             class_id=cid, class_code=classes[cid].code, class_name=classes[cid].name,
             gross_block=r.get("gross", Decimal(0)), accumulated_depreciation=r.get("accumulated", Decimal(0)),

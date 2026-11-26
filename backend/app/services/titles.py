@@ -71,6 +71,8 @@ def sync_asset(db: Session, asset: Asset, user_id: int | None = None) -> None:
 
 
 def set_class_immovable(db: Session, user_id: int | None, cls: AssetClass, value: bool) -> AssetClass:
+    if not value and cls.is_land:
+        raise ServiceError(409, f"Class {cls.code} is freehold land, so it is always immovable property")
     if not value:
         ids = select(Asset.id).where(Asset.asset_class_id == cls.id)
         if db.scalars(select(ImmovableProperty.id).where(ImmovableProperty.asset_id.in_(ids)).limit(1)).first():

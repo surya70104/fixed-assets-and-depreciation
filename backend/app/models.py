@@ -62,7 +62,7 @@ ASSET_CATEGORIES = ("ppe", "intangible", "rou")
 SHIFT_TYPES = ("single", "double", "triple")
 COMPONENT_STATES = ("not_assessed", "componentised", "assessed_not_significant")
 BASES = ("schedule_ii", "ind_as")
-METHODS = ("straight_line", "written_down")
+METHODS = ("straight_line", "written_down", "not_depreciated")  # the last: freehold land only
 LIFE_SOURCES = ("schedule_ii_standard", "custom", "regulator_notified")
 EVENT_TYPES = ("opening_balance", "acquire", "commission", "improve", "revalue", "impair", "transfer", "dispose")
 FINDING_SEVERITIES = ("defect", "warning")
@@ -139,6 +139,8 @@ class AssetClass(Base):
     __tablename__ = "asset_class"
     __table_args__ = (
         CheckConstraint(_in("asset_category", ASSET_CATEGORIES), name="asset_category"),
+        CheckConstraint("NOT is_land OR (asset_category = 'ppe' AND is_immovable AND schedule_ii_class_code IS NULL "
+                        "AND block_class_code IS NULL)", name="land_shape"),
         UniqueConstraint("entity_id", "code"),
         # lets `asset` prove that its category matches its class
         UniqueConstraint("id", "entity_id", "asset_category", name="uq_asset_class_id_entity_category"),
@@ -154,6 +156,7 @@ class AssetClass(Base):
     block_class_code: Mapped[str | None] = mapped_column(String(60))  # e.g. PM_GENERAL (the income-tax block)
     # land and buildings: every asset of such a class must answer the title-deed question (Stage 10)
     is_immovable: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    is_land: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))  # freehold land: never depreciated
 
 
 class Asset(Base):
@@ -223,6 +226,7 @@ class AssetBasis(Base):
         ForeignKeyConstraint(["asset_id", "entity_id"], ["asset.id", "asset.entity_id"], name="fk_asset_basis_asset_entity"),
         CheckConstraint(_in("basis", BASES), name="basis"),
         CheckConstraint(_in("method", METHODS), name="method"),
+        CheckConstraint("method <> 'not_depreciated' OR (useful_life_years IS NULL AND residual = 0)", name="not_depreciated_shape"),
         CheckConstraint(_in("life_source", LIFE_SOURCES), name="life_source"),
         CheckConstraint("useful_life_years IS NULL OR useful_life_years > 0", name="life_positive"),
         CheckConstraint("residual >= 0", name="residual_not_negative"),

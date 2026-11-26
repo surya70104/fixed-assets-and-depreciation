@@ -7,8 +7,8 @@ export const entity: Entity = {
   financial_year_start_month: 4, depreciation_convention: "exact_days", capitalisation_threshold: "10000.00", spine_ref: "DEMO-FA",
 };
 
-export const classPM: AssetClass = { id: 10, entity_id: 1, code: "PM", name: "Plant and machinery", asset_category: "ppe", schedule_ii_class_code: "PM_GENERAL", block_class_code: "PM_GENERAL", is_immovable: false };
-export const classSW: AssetClass = { id: 11, entity_id: 1, code: "SW", name: "Software and licences", asset_category: "intangible", schedule_ii_class_code: null, block_class_code: "INTANGIBLES", is_immovable: false };
+export const classPM: AssetClass = { id: 10, entity_id: 1, code: "PM", name: "Plant and machinery", asset_category: "ppe", schedule_ii_class_code: "PM_GENERAL", block_class_code: "PM_GENERAL", is_immovable: false, is_land: false };
+export const classSW: AssetClass = { id: 11, entity_id: 1, code: "SW", name: "Software and licences", asset_category: "intangible", schedule_ii_class_code: null, block_class_code: "INTANGIBLES", is_immovable: false, is_land: false };
 
 export const basis = (over: Partial<Basis> = {}): Basis => ({
   id: 100, asset_id: 1, basis: "schedule_ii", method: "straight_line", useful_life_years: "15.00", life_source: "schedule_ii_standard",

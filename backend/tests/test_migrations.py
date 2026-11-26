@@ -30,7 +30,7 @@ def test_upgrade_downgrade_upgrade_round_trip(temp_database):
     engine = create_engine(temp_database)
     with engine.connect() as conn:
         left_over = conn.execute(
-            text("SELECT proname FROM pg_proc WHERE proname IN ('audit_row_change','refuse_change','guard_rule_version','guard_rate_rule_insert','bump_version','check_event_supersede','guard_component')")
+            text("SELECT proname FROM pg_proc WHERE proname IN ('audit_row_change','refuse_change','guard_rule_version','guard_rate_rule_insert','bump_version','check_event_supersede','guard_component','guard_land_basis')")
         ).all()
     engine.dispose()
     assert left_over == []

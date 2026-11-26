@@ -28,7 +28,7 @@ def _status(db: Session, entity_id: int) -> ComponentStatusOut:
     today = dt.date.today()
     checks = service.entity_checks(db, entity_id, on=today)
     classes = db.scalars(select(AssetClass).where(AssetClass.entity_id == entity_id).order_by(AssetClass.code))
-    unconfigured = [c.code for c in classes if service.policy_in_force(db, c.id, today) is None]
+    unconfigured = [c.code for c in classes if not c.is_land and service.policy_in_force(db, c.id, today) is None]
     rows = [ComponentRowOut(
         asset_id=c.asset.id, code=c.asset.code, description=c.asset.description, asset_class_id=c.asset.asset_class_id,
         class_code=c.class_code, component_state=c.asset.component_state, component_basis=c.asset.component_basis, check=c.check,

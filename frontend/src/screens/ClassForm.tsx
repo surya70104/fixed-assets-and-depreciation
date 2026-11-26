@@ -15,6 +15,7 @@ export default function ClassForm({ onDone }: { onDone: () => void }) {
   const [scheduleCode, setScheduleCode] = useState("");
   const [blockCode, setBlockCode] = useState("");
   const [immovable, setImmovable] = useState(false);
+  const [land, setLand] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -28,8 +29,9 @@ export default function ClassForm({ onDone }: { onDone: () => void }) {
     setError(null);
     try {
       await api.createClass({
-        entity_id: entityId, code: code.trim(), name: name.trim(), asset_category: category,
-        schedule_ii_class_code: scheduleCode || null, block_class_code: blockCode || null, is_immovable: immovable,
+        entity_id: entityId, code: code.trim(), name: name.trim(), asset_category: land ? "ppe" : category,
+        schedule_ii_class_code: land ? null : scheduleCode || null, block_class_code: land ? null : blockCode || null,
+        is_immovable: land || immovable, is_land: land,
       });
       onDone();
     } catch (err) {
@@ -46,14 +48,16 @@ export default function ClassForm({ onDone }: { onDone: () => void }) {
         <Field label="Code"><input value={code} onChange={(e) => setCode(e.target.value)} placeholder="PM" maxLength={40} /></Field>
         <Field label="Name"><input value={name} onChange={(e) => setName(e.target.value)} placeholder="Plant and machinery" /></Field>
       </div>
+      <label className="check"><input type="checkbox" checked={land} onChange={(e) => setLand(e.target.checked)} aria-label="Freehold land" /> Freehold land (never depreciated)</label>
+      {land && <Banner tone="info">Land in this class is property, plant and equipment and immovable property. It has no useful life, no depreciation and no income-tax block. This cannot be changed later. For land the company only leases, use a right-of-use class instead.</Banner>}
       <Field label="Category">
-        <select value={category} onChange={(e) => setCategory(e.target.value as Category)}>
+        <select disabled={land} value={land ? "ppe" : category} onChange={(e) => setCategory(e.target.value as Category)}>
           <option value="ppe">PPE (property, plant and equipment)</option>
           <option value="intangible">Intangible asset</option>
           <option value="rou">Right-of-use asset (lease)</option>
         </select>
       </Field>
-      {schedule.loading || blocks.loading ? <Loading what="Loading the rule library" /> : (
+      {land ? null : schedule.loading || blocks.loading ? <Loading what="Loading the rule library" /> : (
         <>
           <Field label="Schedule II class" hint="Used to check the useful life. Leave empty for intangibles and leases.">
             <select value={scheduleCode} onChange={(e) => setScheduleCode(e.target.value)}>
@@ -69,7 +73,7 @@ export default function ClassForm({ onDone }: { onDone: () => void }) {
           </Field>
         </>
       )}
-      <label className="check"><input type="checkbox" checked={immovable} onChange={(e) => setImmovable(e.target.checked)} /> Land or buildings (immovable property: each asset must answer the title-deed question)</label>
+      <label className="check"><input type="checkbox" checked={land || immovable} disabled={land} onChange={(e) => setImmovable(e.target.checked)} /> Land or buildings (immovable property: each asset must answer the title-deed question)</label>
       {error && <Banner tone="bad" title="Could not create the class">{error}</Banner>}
       <div className="row end">
         <button type="submit" className="primary" disabled={busy || !!missing}>{busy ? "Saving..." : "Create asset class"}</button>

@@ -41,9 +41,21 @@ Sources: specification sections 6 to 8 and acceptance tests 8 and 9; register it
   Joint ownership is treated as "not in the company's name" with the reason saying so.
 * Answered once; append-only; the latest counts. The rows use the **current** answer, so an earlier year's rows are not frozen.
 * Gross carrying value is the year-end gross books amount on the chosen basis, components included. Where the books cannot be
-  computed (for example **land**, which has no useful life), the recorded cost is shown and labelled.
-* **Known gap (non-depreciable land):** the app has no "not depreciated" method. The Register form requires at least one
-  books basis with a useful life, so land cannot be entered on screen without inventing one: **do not invent one.** Entered
-  through the API with no basis, it answers the title-deed question and appears in the disclosure at its recorded cost, but
-  it is left out of book totals, is reported by reconciliation as not computable, and cannot be revalued in the books or
-  tested for 10%.
+  computed, the recorded cost is shown and labelled.
+
+## Freehold land
+Sources: Ind AS 16 paragraph 58 (land has an unlimited useful life and is not depreciated, with exceptions such as quarries
+and landfill sites). **A CA should confirm the treatment, and any exception.**
+
+* A class is marked **freehold land** when it is created. It is PPE and immovable, with no Schedule II line and no income-tax
+  block. The mark cannot be changed.
+* Its assets use the `not_depreciated` method: no useful life, residual or start date. The database allows this method for
+  land classes only, and allows no other method for them, so a machine cannot be switched off from depreciation.
+* No depreciation charge, components, component threshold, shift working or additional depreciation.
+* It can be improved, revalued, impaired and sold, is part of the 10% test, verification, reconciliation and the title-deed
+  disclosure. Reconciliation treats a missing accumulated-depreciation account as nil for land, unless the register holds
+  accumulated impairment, which then needs its own ledger account.
+* **Not covered:** leased land (use a right-of-use class), and land that does wear out, such as quarries and landfill sites
+  (use an ordinary class with a useful life). A building on land is a separate asset in its own class.
+* Land already entered in some other class is not converted. Register it correctly in a land class.
+

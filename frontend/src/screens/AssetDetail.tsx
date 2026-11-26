@@ -63,6 +63,7 @@ export default function AssetDetail({ assetId, onChanged }: { assetId: number; o
   const a = asset.data;
   if (asset.error) return <ErrorBanner error={asset.error} />;
   if (!a) return <Loading what="Loading the asset" />;
+  const land = !!classes.data?.find((c) => c.id === a.asset_class_id)?.is_land;
   const baseIds = new Set(a.bases.map((b) => b.id));
   const mine = (open.data ?? []).filter((f) => (f.subject_table === "asset_basis" && baseIds.has(f.subject_id)) || (f.subject_table === "asset" && f.subject_id === a.id));
 
@@ -70,7 +71,7 @@ export default function AssetDetail({ assetId, onChanged }: { assetId: number; o
     <div className="stack">
       <div className="row wrap">
         <Badge tone="info">{CATEGORY_LABEL[a.asset_category]}</Badge>
-        <Badge tone={a.component_state === "not_assessed" ? "warn" : "ok"} title="Component accounting state">{COMPONENT_LABEL[a.component_state]}</Badge>
+        {land ? <Badge tone="info">Freehold land: not depreciated</Badge> : <Badge tone={a.component_state === "not_assessed" ? "warn" : "ok"} title="Component accounting state">{COMPONENT_LABEL[a.component_state]}</Badge>}
         {a.disposed_on && <Badge tone="muted">Disposed {fmtDate(a.disposed_on)}</Badge>}
         <span className="muted">{a.description}{a.location ? ` · ${a.location}` : ""}</span>
       </div>
@@ -93,7 +94,7 @@ export default function AssetDetail({ assetId, onChanged }: { assetId: number; o
         </Section>
       )}
 
-      <ComponentPanel key={revision} asset={a} onChanged={refresh} />
+      {!land && <ComponentPanel key={revision} asset={a} onChanged={refresh} />}
 
       {!a.is_component && classes.data?.find((c) => c.id === a.asset_class_id)?.is_immovable && <TitleDeedPanel asset={a} onChanged={refresh} />}
 
@@ -179,6 +180,14 @@ function BasisRow({ asset, basis, canEdit, onSaved }: { asset: Asset; basis: Bas
     } finally {
       setBusy(false);
     }
+  }
+
+  if (basis.method === "not_depreciated") {
+    return (
+      <div className="basis-row">
+        <div className="row wrap"><strong>{basis.basis === "schedule_ii" ? "Schedule II" : "Ind AS 16"}</strong><span>Not depreciated (freehold land)</span></div>
+      </div>
+    );
   }
 
   return (

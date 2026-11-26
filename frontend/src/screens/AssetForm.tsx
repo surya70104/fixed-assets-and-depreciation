@@ -66,6 +66,7 @@ export default function AssetForm({ classes, onChanged, onClose }: { classes: As
   const [created, setCreated] = useState<{ asset: Asset; findings: Finding[] } | null>(null);
 
   const cls = classes.find((c) => c.id === classId) ?? null;
+  const land = !!cls?.is_land; // freehold land: no life, no components, no tax block
   const standardLife = useMemo(() => {
     if (!cls || cls.asset_category !== "ppe" || !cls.schedule_ii_class_code) return null;
     return schedule.data?.find((r) => r.class_code === cls.schedule_ii_class_code)?.life_years ?? null;
@@ -92,8 +93,8 @@ export default function AssetForm({ classes, onChanged, onClose }: { classes: As
   if (enabled.length === 0) problems.push("Keep at least one basis (Schedule II or Ind AS)");
   for (const b of enabled) {
     const f = bases[b.key];
-    if (!isLife(f.life)) problems.push(`${b.label}: enter a useful life in years (more than 0)`);
-    if (!isValidAmount(f.residual)) problems.push(`${b.label}: residual value must be an amount`);
+    if (!land && !isLife(f.life)) problems.push(`${b.label}: enter a useful life in years (more than 0)`);
+    if (!land && !isValidAmount(f.residual)) problems.push(`${b.label}: residual value must be an amount`);
     if (mode === "cutover") {
       const o = openings[b.key];
       if (!isValidAmount(o.amount) || !isValidAmount(o.accumulated)) problems.push(`${b.label}: enter the opening cost and the accumulated depreciation`);
@@ -105,10 +106,10 @@ export default function AssetForm({ classes, onChanged, onClose }: { classes: As
     if (!m || m[2] !== "01" || Number(m[1]) !== month) problems.push(`The cut-over date must be the first day of a financial year (for example ${firstDay})`);
   }
 
-  problems.push(...componentProblems(components, cost, code, enabled, mode === "cutover"));
+  if (!land) problems.push(...componentProblems(components, cost, code, enabled, mode === "cutover"));
 
   const warnings: { key: string; text: string }[] = [];
-  for (const b of enabled) {
+  for (const b of land ? [] : enabled) {
     const f = bases[b.key];
     if (cls?.asset_category === "ppe" && departsFromStandard(f.life, standardLife)) {
       warnings.push({
@@ -135,10 +136,11 @@ export default function AssetForm({ classes, onChanged, onClose }: { classes: As
     try {
       const body: Record<string, unknown> = {
         entity_id: entityId, code: code.trim(), description: description.trim(), asset_class_id: classId, cost: cleanAmount(cost),
-        quantity: quantity.trim(), location: location.trim() || null, shift_type: shift, is_additional_dep_eligible: additional,
+        quantity: quantity.trim(), location: location.trim() || null, shift_type: land ? "single" : shift, is_additional_dep_eligible: !land && additional,
         business_use_pct: businessUse.trim(), acquired_on: acquiredOn || null, put_to_use_on: putToUseOn || null,
         available_for_use_on: availableOn || null,
         bases: enabled.map((b) => {
+          if (land) return { basis: b.key, method: "not_depreciated", useful_life_years: null, residual: "0" };
           const f = bases[b.key];
           return {
             basis: b.key, method: f.method, useful_life_years: f.life.trim(), residual: cleanAmount(f.residual),
@@ -148,9 +150,9 @@ export default function AssetForm({ classes, onChanged, onClose }: { classes: As
         opening_balances: mode === "cutover"
           ? enabled.map((b) => ({ basis: b.key, occurred_on: openingDate, amount: cleanAmount(openings[b.key].amount), accumulated_depreciation: cleanAmount(openings[b.key].accumulated) }))
           : [],
-        component_state: components.choice,
-        component_basis: components.choice === "not_assessed" ? null : components.basis.trim() || null,
-        components: components.choice === "componentised"
+        component_state: land ? "not_assessed" : components.choice,
+        component_basis: land || components.choice === "not_assessed" ? null : components.basis.trim() || null,
+        components: !land && components.choice === "componentised"
           ? components.parts.map((p) => ({
               code: p.code.trim(), description: p.description.trim(), cost: cleanAmount(p.cost),
               bases: enabled.map((b) => ({
@@ -193,14 +195,14 @@ export default function AssetForm({ classes, onChanged, onClose }: { classes: As
     return (
       <div className="stack">
         <Banner tone="ok" title={`Registered ${created.asset.code}`}>
-          {mode === "cutover" ? "The opening balances were recorded as cut-over events." : "Its acquire and commission events were recorded and its dates derived from them."}
+          {mode === "cutover" ? "The opening balances were recorded as cut-over events." : "Events were recorded for the dates you entered, and the asset's dates are worked out from them."}
         </Banner>
         {created.findings.length === 0 ? (
           <Banner tone="ok" title="No findings">The useful life and residual value pass the Schedule II checks.</Banner>
         ) : (
           <div className="stack" aria-label="Findings raised">
             <Banner tone="warn" title={`${created.findings.length} finding(s) raised`}>
-              These are kept until the cause is fixed. Open the asset to add the missing justification or component assessment.
+              These stay open until dealt with. Open the asset: each finding above says what it needs, such as a justification, a component assessment or the title-deed answer.
             </Banner>
             {created.findings.map((f) => (
               <div key={f.id} className="finding-row">
@@ -244,7 +246,7 @@ export default function AssetForm({ classes, onChanged, onClose }: { classes: As
       </div>
       {cls && (
         <p className="hint">
-          Tax block class: <strong>{cls.block_class_code ?? "none"}</strong> (from the asset class). The asset only points at its block; no tax value is held on it.
+          {land ? <>Freehold land: it is <strong>not depreciated</strong> and belongs to no income-tax block.</> : <>Tax block class: <strong>{cls.block_class_code ?? "none"}</strong> (from the asset class). The asset only points at its block; no tax value is held on it.</>}
           {standardLife && <> Schedule II life for {cls.schedule_ii_class_code}: <strong>{Number(standardLife)} years</strong>.</>}
         </p>
       )}
@@ -279,8 +281,10 @@ export default function AssetForm({ classes, onChanged, onClose }: { classes: As
             <legend>
               <label className="check"><input type="checkbox" checked={f.on} onChange={(e) => patchBasis(b.key, { on: e.target.checked })} aria-label={`Use ${b.label}`} /> {b.label}</label>
             </legend>
+            {f.on && land && <p className="hint">Not depreciated: there is no method, useful life or residual value to enter.</p>}
             {f.on && (
               <div className="stack">
+                {!land && (<>
                 <div className="grid3">
                   <Field label="Method">
                     <select value={f.method} onChange={(e) => patchBasis(b.key, { method: e.target.value as BasisForm["method"] })} aria-label={`${b.label} method`}>
@@ -301,12 +305,13 @@ export default function AssetForm({ classes, onChanged, onClose }: { classes: As
                 <Field label={`Residual justification${residualHigh ? " (required)" : ""}`} error={residualHigh && !f.residualJust.trim() ? "A residual above the limit needs a written justification" : undefined}>
                   <textarea rows={2} value={f.residualJust} onChange={(e) => patchBasis(b.key, { residualJust: e.target.value })} aria-label={`${b.label} residual justification`} />
                 </Field>
+                </>)}
                 {mode === "cutover" && (
                   <div className="grid2">
                     <Field label="Opening cost brought forward (INR)">
                       <input inputMode="decimal" value={openings[b.key].amount} onChange={(e) => patchOpening(b.key, { amount: e.target.value })} aria-label={`${b.label} opening cost`} />
                     </Field>
-                    <Field label="Opening accumulated depreciation (INR)">
+                    <Field label={land ? "Accumulated impairment brought forward (INR, usually 0)" : "Opening accumulated depreciation (INR)"}>
                       <input inputMode="decimal" value={openings[b.key].accumulated} onChange={(e) => patchOpening(b.key, { accumulated: e.target.value })} aria-label={`${b.label} opening accumulated depreciation`} />
                     </Field>
                   </div>
@@ -317,6 +322,7 @@ export default function AssetForm({ classes, onChanged, onClose }: { classes: As
         );
       })}
 
+      {!land && (<>
       <ComponentFields form={components} onChange={setComponents} cost={cost} bases={enabled} cutover={mode === "cutover"}
         policy={cls ? policyInForce(policies.data ?? [], cls.id) : null} standardLife={standardLife} />
 
@@ -334,6 +340,7 @@ export default function AssetForm({ classes, onChanged, onClose }: { classes: As
           <label className="check pad"><input type="checkbox" checked={additional} onChange={(e) => setAdditional(e.target.checked)} /> Eligible for additional depreciation (s.33(8))</label>
         </div>
       </fieldset>
+      </>)}
 
       {warnings.length > 0 && (
         <div className="stack" aria-label="Checks">

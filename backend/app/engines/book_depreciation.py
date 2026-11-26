@@ -27,6 +27,8 @@ Conventions (each is a judgement call; see docs/BOOK_DEPRECIATION_CONVENTIONS.md
 * After either: from the event date (that day included) the new carrying amount, less the residual, is depreciated over the
   life still REMAINING on that date. The days before it keep the old charge. Earlier years never change.
 * Reversals of impairment, and the revaluation reserve / profit-and-loss entries, are not modelled.
+* Freehold land ('not_depreciated'): no useful life and no charge, ever. It can still be added to, revalued, impaired and
+  sold; those change its carrying amount exactly as above, with nothing to spread over a life.
 * Transfer is not modelled; the caller reports it as a warning.
 """
 from __future__ import annotations
@@ -49,7 +51,7 @@ class EngineError(ValueError):
 # ----------------------------------------------------------------------------------------------- inputs ----------
 @dataclass(frozen=True)
 class BasisSpec:
-    method: Literal["straight_line", "written_down"]
+    method: Literal["straight_line", "written_down", "not_depreciated"]
     useful_life_years: Decimal | None
     residual: Decimal = ZERO  # amount, not percent
     start_on: dt.date | None = None  # overrides the date depreciation starts
@@ -204,9 +206,10 @@ def _word(kind: str) -> str:
 
 
 def _validate(spec: BasisSpec, asset: AssetBookInput, start_month: int) -> None:
-    if spec.method not in ("straight_line", "written_down"):
+    land = spec.method == "not_depreciated"
+    if spec.method not in ("straight_line", "written_down", "not_depreciated"):
         raise EngineError(f"Unknown method {spec.method!r}")
-    if spec.useful_life_years is None or spec.useful_life_years <= ZERO:
+    if not land and (spec.useful_life_years is None or spec.useful_life_years <= ZERO):
         raise EngineError("A useful life greater than zero is required to compute depreciation")
     if spec.residual < ZERO or spec.shift_multiplier <= ZERO:
         raise EngineError("Residual value cannot be negative and the shift multiplier must be positive")
@@ -247,8 +250,9 @@ def compute_book_schedule(
     If the target year is before the asset's first event, a single all-zero line for that year is returned.
     """
     _validate(spec, asset, fy_start_month)
+    land = spec.method == "not_depreciated"
     life = spec.useful_life_years
-    assert life is not None
+    assert land or life is not None
     first_dates = [d for d in (asset.opening and asset.opening.on, asset.acquisition and asset.acquisition.on,
                                *(i.on for i in asset.improvements)) if d]
 
@@ -278,6 +282,8 @@ def compute_book_schedule(
     def new_main(cost: Decimal, accumulated: Decimal, depr_start: dt.date | None) -> _Slice:
         nonlocal main_cost, wdv_rate
         main_cost = cost
+        if land:
+            return _Slice("main", cost, accumulated, ZERO, depr_start, ZERO, None)
         floor = min(spec.residual, cost)
         if spec.method == "written_down":
             wdv_rate = _wdv_rate(cost, spec.residual, life)
@@ -287,6 +293,8 @@ def compute_book_schedule(
         return _Slice("main", cost, accumulated, floor, depr_start, annual, wdv_rate)
 
     def new_improvement(item: Capitalisation) -> _Slice:
+        if land:
+            return _Slice("improvement", item.amount, ZERO, ZERO, item.on, ZERO, None)
         if spec.method == "written_down":
             return _Slice("improvement", item.amount, ZERO, ZERO, item.on, ZERO, wdv_rate)
         if main_start is None and asset.acquisition is None:
@@ -327,6 +335,8 @@ def compute_book_schedule(
 
         def charge_days(first: dt.date, last: dt.date) -> None:
             nonlocal charge_total
+            if land:
+                return
             for s in slices:
                 days = active_days(s.depr_start, last, first, last)
                 if days == 0:
@@ -362,15 +372,15 @@ def compute_book_schedule(
 
             event: ValueEvent = entry
             word = _word(event.kind)
-            if not slices or any(s.depr_start is None or s.depr_start > event.on for s in slices):
+            if not slices or (not land and any(s.depr_start is None or s.depr_start > event.on for s in slices)):
                 raise EngineError(f"The {word} dated {event.on} comes before the asset was in use")
-            if main_start is None:
+            if main_start is None and not land:
                 raise EngineError(f"A {word} of a cut-over asset needs a start date (basis start_on or the asset's put-to-use date)")
             if event.on > cursor:
                 charge_days(cursor, event.on - dt.timedelta(days=1))
                 cursor = event.on
-            remaining = life - life_elapsed(main_start, event.on)
-            if remaining <= ZERO:
+            remaining = ZERO if land else life - life_elapsed(main_start, event.on)
+            if not land and remaining <= ZERO:
                 raise EngineError(f"The {word} dated {event.on} falls after the end of the useful life ({life} years from "
                                   f"{main_start}). Record a revised useful life before depreciating it.")
             gross = sum((s.cost for s in slices), ZERO)
@@ -394,9 +404,11 @@ def compute_book_schedule(
             changes.append((event.event_id, event.kind, change))
 
             after = new_cost - new_accumulated
-            floor = min(spec.residual, after)
+            floor = ZERO if land else min(spec.residual, after)
             annual, rate = ZERO, None
-            if spec.method == "straight_line":
+            if land:
+                pass
+            elif spec.method == "straight_line":
                 annual = (after - floor) / remaining
             else:
                 rate = _wdv_rate(after, spec.residual, remaining) if after > spec.residual > ZERO else ZERO
@@ -425,7 +437,7 @@ def compute_book_schedule(
         closing_cost = sum((s.cost for s in slices), ZERO)
         closing_acc = sum((s.accumulated for s in slices), ZERO)
         closing_wdv = closing_cost - closing_acc
-        if any(s.accumulated + s.floor >= s.cost for s in slices if s.kind == "main") and not disposal_in_year:
+        if not land and any(s.accumulated + s.floor >= s.cost for s in slices if s.kind == "main") and not disposal_in_year:
             notes.append("AT_RESIDUAL_FLOOR")
 
         lines.append(YearLine(

@@ -24,7 +24,7 @@ export interface Entity {
   spine_ref: string | null;
 }
 
-export interface AssetClass { is_immovable: boolean;
+export interface AssetClass { is_immovable: boolean; is_land: boolean;
   id: number;
   entity_id: number;
   code: string;
@@ -318,7 +318,7 @@ export interface ComponentShare { asset_id: number; code: string; description: s
 
 export interface ComponentRow {
   asset_id: number; code: string; description: string; asset_class_id: number; class_code: string; component_state: ComponentState;
-  component_basis: string | null; check: "not_configured" | "below_threshold" | "needs_assessment" | "assessed" | "disposed";
+  component_basis: string | null; check: "not_configured" | "below_threshold" | "needs_assessment" | "assessed" | "disposed" | "not_applicable";
   main_part_cost: string; whole_cost: string; cost_threshold: string | null; part_pct_guidance: string | null;
   policy_effective_from: string | null; components: ComponentShare[]; assessed_cost: string | null;
   cost_changed_since_assessment: boolean; finding_id: number | null;
