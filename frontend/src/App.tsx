@@ -2,6 +2,7 @@ import { useState } from "react";
 import Tabs, { type TabKey } from "./components/Tabs";
 import TopBar from "./components/TopBar";
 import BlocksScreen from "./screens/BlocksScreen";
+import CwipScreen from "./screens/CwipScreen";
 import Pass2Screen from "./screens/Pass2Screen";
 import ReconciliationScreen from "./screens/ReconciliationScreen";
 import RegisterScreen from "./screens/RegisterScreen";
@@ -20,7 +21,8 @@ function Screens() {
         {tab === "blocks" && <BlocksScreen />}
         {tab === "reconciliation" && <ReconciliationScreen />}
         {tab === "verification" && <VerificationScreen />}
-        {(tab === "cwip" || tab === "outputs") && <Pass2Screen tab={tab} />}
+        {tab === "cwip" && <CwipScreen />}
+        {tab === "outputs" && <Pass2Screen tab={tab} />}
       </main>
     </>
   );

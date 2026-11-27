@@ -728,3 +728,71 @@ class ImmovableProperty(Base):
     created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     version: Mapped[int] = mapped_column(Integer, server_default="1", server_onupdate=FetchedValue())
+
+
+CWIP_KINDS = ("ppe", "intangible")
+CWIP_EVENT_TYPES = ("spend", "suspend", "resume", "estimate", "capitalise", "write_off")
+
+
+class CwipProject(Base):
+    """One capital work in progress project and its ORIGINAL plan (the spec's `cwip` table). Never edited: Schedule III
+    compares with the original plan. Cost to date, status and capitalisation date are worked out from `cwip_event`."""
+
+    __tablename__ = "cwip"
+    __mapper_args__ = {"eager_defaults": True}
+    __table_args__ = (
+        CheckConstraint(_in("kind", CWIP_KINDS), name="kind"),
+        CheckConstraint("original_plan_cost > 0", name="plan_cost_positive"),
+        CheckConstraint("planned_completion >= started_on", name="plan_dates"),
+        UniqueConstraint("entity_id", "code"),
+        UniqueConstraint("id", "entity_id", name="uq_cwip_id_entity"),
+    )
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"))
+    kind: Mapped[str] = mapped_column(String(12))  # ppe = CWIP; intangible = intangible assets under development
+    code: Mapped[str] = mapped_column(String(60))
+    name: Mapped[str] = mapped_column(Text)
+    started_on: Mapped[dt.date] = mapped_column(Date)
+    original_plan_cost: Mapped[Decimal] = mapped_column(Money)
+    planned_completion: Mapped[dt.date] = mapped_column(Date)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    version: Mapped[int] = mapped_column(Integer, server_default="1", server_onupdate=FetchedValue())
+
+
+class CwipEvent(Base):
+    """What happened to a project. Append-only: a mistake is replaced, or voided, by a new row with a reason."""
+
+    __tablename__ = "cwip_event"
+    __mapper_args__ = {"eager_defaults": True}
+    __table_args__ = (
+        ForeignKeyConstraint(["cwip_id", "entity_id"], ["cwip.id", "cwip.entity_id"], name="fk_cwip_event_cwip_entity"),
+        ForeignKeyConstraint(["asset_id", "entity_id"], ["asset.id", "asset.entity_id"], name="fk_cwip_event_asset_entity"),
+        CheckConstraint(_in("event_type", CWIP_EVENT_TYPES), name="event_type"),
+        CheckConstraint("event_type <> 'spend' OR (amount IS NOT NULL AND amount > 0)", name="spend_amount"),
+        CheckConstraint("event_type <> 'estimate' OR expected_completion IS NOT NULL", name="estimate_date"),
+        CheckConstraint("asset_id IS NULL OR event_type = 'capitalise'", name="asset_on_capitalise"),
+        CheckConstraint("NOT is_void OR supersedes_event_id IS NOT NULL", name="void_replaces"),
+        CheckConstraint("supersedes_event_id IS NULL OR length(trim(coalesce(correction_reason, ''))) > 0",
+                        name="correction_needs_reason"),
+        Index("ix_cwip_event_project", "cwip_id", "occurred_on"),
+        Index("ux_cwip_event_supersedes", "supersedes_event_id", unique=True),
+    )
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"))
+    cwip_id: Mapped[int] = mapped_column(BigInteger)
+    event_type: Mapped[str] = mapped_column(String(12))
+    occurred_on: Mapped[dt.date] = mapped_column(Date)
+    amount: Mapped[Decimal | None] = mapped_column(Money)
+    expected_completion: Mapped[dt.date | None] = mapped_column(Date)
+    expected_cost: Mapped[Decimal | None] = mapped_column(Money)
+    asset_id: Mapped[int | None] = mapped_column(BigInteger)
+    note: Mapped[str | None] = mapped_column(Text)
+    supersedes_event_id: Mapped[int | None] = mapped_column(ForeignKey("cwip_event.id"))
+    is_void: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    correction_reason: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    version: Mapped[int] = mapped_column(Integer, server_default="1", server_onupdate=FetchedValue())

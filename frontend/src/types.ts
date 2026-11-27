@@ -400,3 +400,34 @@ export interface TitleDeedReport {
 
 export interface AssetBook { asset_id: number; fy_label: string; bases: { basis: BasisName; line: YearLine }[] }
 
+export type CwipKind = "ppe" | "intangible";
+export type CwipEventType = "spend" | "suspend" | "resume" | "estimate" | "capitalise" | "write_off";
+export type AgeingBasis = "spend_date" | "project_start";
+
+export interface CwipBuckets { under_1: string; years_1_2: string; years_2_3: string; over_3: string; total: string }
+
+export interface CwipProjectRow {
+  id: number; entity_id: number; kind: CwipKind; code: string; name: string; started_on: string; original_plan_cost: string;
+  planned_completion: string; state: "in_progress" | "suspended" | "capitalised" | "written_off"; cost_to_date: string; balance: string;
+  overdue: boolean; over_cost: boolean; expected_completion: string | null; expected_cost: string | null; closed_on: string | null;
+  linked_asset_id: number | null; linked_asset_code: string | null; linked_asset_cost: string | null; events_count: number;
+}
+
+export interface CwipAgeingTable { kind: CwipKind; basis: AgeingBasis; rows: { status: "in_progress" | "suspended" | "total"; amounts: CwipBuckets }[] }
+
+export interface CwipCompletionRow {
+  code: string; name: string; kind: CwipKind; status: string; overdue: boolean; over_cost: boolean; original_plan_cost: string;
+  planned_completion: string; expected_completion: string | null; bucket: string | null; amounts: CwipBuckets;
+}
+
+export interface CwipReport {
+  fy_start_year: number; as_at: string; balance_ppe: string; balance_intangible: string; balance_total: string; projects: CwipProjectRow[];
+  ageing: CwipAgeingTable[]; completion_schedule: CwipCompletionRow[]; not_estimated: string[];
+}
+
+export interface CwipEvent {
+  id: number; cwip_id: number; event_type: CwipEventType; occurred_on: string; amount: string | null; expected_completion: string | null;
+  expected_cost: string | null; asset_id: number | null; note: string | null; supersedes_event_id: number | null; is_void: boolean;
+  correction_reason: string | null; is_effective: boolean; superseded_by_event_id: number | null;
+}
+

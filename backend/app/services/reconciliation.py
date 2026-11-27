@@ -26,6 +26,7 @@ from app.engines.book_depreciation import fy_bounds
 from app.errors import ServiceError, not_found
 from app.models import Asset, AssetClass, Entity, Finding, LedgerMapping, ReconLine, ReconRun
 from app.rules.library import RuleNotFoundError  # noqa: F401  (re-exported for callers that catch both)
+from app.services import cwip as cwip_service
 from app.services.assets import get_entity
 from app.services.book_depreciation import entity_schedule
 
@@ -36,6 +37,7 @@ F_TB_ACCOUNT_NOT_MAPPED = "TB_ACCOUNT_NOT_MAPPED"
 RECON_FINDING_TYPES = {
     engine.F_LEDGER_NOT_MAPPED, engine.F_REGISTER_LEDGER, engine.F_DEPRECIATION, engine.F_ADDITIONS, engine.F_BELOW_THRESHOLD,
     engine.F_ZERO_CONSIDERATION, engine.F_PROCEEDS, engine.F_DISPOSAL_COST, engine.F_LEDGER_DISPOSAL_NO_REGISTER, engine.F_CWIP,
+    engine.F_CWIP_BALANCE,
     engine.F_FULLY_DEPRECIATED, F_ASSET_NOT_COMPUTABLE, F_MAPPED_ACCOUNT_MISSING, F_TB_ACCOUNT_NOT_MAPPED,
 }
 SENTINEL = object()
@@ -226,7 +228,9 @@ def run_reconciliation(
             ledger_additions=l.additions if l.movement_ok else None, ledger_disposal_cost=l.disposal_cost if l.movement_ok else None,
             ledger_expense=l.expense, ledger_proceeds=l.proceeds, ledger_cwip=l.cwip))
     config = engine.ReconConfig(entity_id, fy_start, fy_end, entity.capitalisation_threshold)
-    result = engine.reconcile(figures, engine.EntityLedgers(entity_acc.expense, entity_acc.proceeds, entity_acc.cwip), facts, config)
+    entity_ledgers = engine.EntityLedgers(entity_acc.expense, entity_acc.proceeds, entity_acc.cwip,
+                                          cwip_service.balance_at(db, entity_id, fy_end))
+    result = engine.reconcile(figures, entity_ledgers, facts, config)
     drafts = list(result.findings) + drafts
 
     # ---- accounts that sit beside mapped ones but are not mapped themselves ---------------------------------------------

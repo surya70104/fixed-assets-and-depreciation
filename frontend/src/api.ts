@@ -5,6 +5,7 @@ import type {
   ComponentAssessment, ComponentPolicy, ComponentState, ComponentStatus,
   Programme, Treatment, VerificationHistoryEntry, VerificationRecord, VerificationReport,
   AssetBook, RevaluationReport, TitleDeed, TitleDeedReport,
+  CwipEvent, CwipReport,
 } from "./types";
 
 export class ApiError extends Error {
@@ -120,6 +121,14 @@ export const api = {
   titleDeedHistory: (assetId: number) => get<TitleDeed[]>(`/api/assets/${assetId}/title-deeds`),
   recordTitleDeed: (assetId: number, body: Record<string, unknown>) => request<TitleDeed>("POST", `/api/assets/${assetId}/title-deed`, body),
   patchClass: (id: number, body: { is_immovable: boolean }) => request<AssetClass>("PATCH", `/api/asset-classes/${id}`, body),
+
+  cwipReport: (entityId: number, fy: number) => get<CwipReport>("/api/cwip", { entity_id: entityId, fy_start_year: fy }),
+  createCwip: (body: Record<string, unknown>) => request<unknown>("POST", "/api/cwip", body),
+  deleteCwip: (id: number) => request<void>("DELETE", `/api/cwip/${id}`),
+  recheckCwip: (entityId: number, fy: number) => request<CwipReport>("POST", `/api/cwip/recheck${qs({ entity_id: entityId, fy_start_year: fy })}`),
+  cwipEvents: (id: number) => get<CwipEvent[]>(`/api/cwip/${id}/events`),
+  recordCwipEvent: (id: number, body: Record<string, unknown>) => request<CwipEvent>("POST", `/api/cwip/${id}/events`, body),
+  correctCwipEvent: (eventId: number, body: Record<string, unknown>) => request<CwipEvent>("POST", `/api/cwip-events/${eventId}/correct`, body),
 
   bookDepreciation: (entityId: number, fy: number) =>
     get<EntityBook & { rows: BookRow[] }>("/api/book-depreciation", { entity_id: entityId, fy_start_year: fy }),

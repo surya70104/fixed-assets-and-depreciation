@@ -39,6 +39,7 @@ CHECK_ADDITIONS = "ADDITIONS"
 CHECK_THRESHOLD = "CAPITALISATION_THRESHOLD"
 CHECK_DISPOSALS = "DISPOSALS"
 CHECK_CWIP = "CWIP_PUT_TO_USE"
+CHECK_CWIP_BALANCE = "CWIP_BALANCE"
 CHECK_FULLY_DEPRECIATED = "FULLY_DEPRECIATED_IN_USE"
 
 F_LEDGER_NOT_MAPPED = "LEDGER_NOT_MAPPED"
@@ -51,6 +52,7 @@ F_PROCEEDS = "DISPOSAL_PROCEEDS_DIFFERENCE"
 F_DISPOSAL_COST = "DISPOSAL_COST_DIFFERENCE"
 F_LEDGER_DISPOSAL_NO_REGISTER = "LEDGER_DISPOSAL_WITHOUT_REGISTER"
 F_CWIP = "CWIP_NOT_TRANSFERRED"
+F_CWIP_BALANCE = "CWIP_LEDGER_DIFFERENCE"
 F_FULLY_DEPRECIATED = "FULLY_DEPRECIATED_IN_USE"
 
 LineStatus = Literal["matched", "difference", "flagged", "unmapped", "not_checked"]
@@ -88,6 +90,7 @@ class EntityLedgers:
     expense: Decimal | None = None
     proceeds: Decimal | None = None
     cwip: Decimal | None = None
+    register_cwip: Decimal | None = None  # the CWIP register's total at year end (None = no projects are recorded)
 
 
 @dataclass(frozen=True)
@@ -342,6 +345,17 @@ def reconcile(
 
     # ---- 5. CWIP put-to-use ------------------------------------------------------------------------------------------
     _cwip_check(out, classes, entity_ledgers, assets, config)
+
+    # ---- 5b. the CWIP register against the CWIP ledger(s), whichever level they are mapped at ---------------------------
+    if entity_ledgers.register_cwip is not None:
+        mapped = [l for l in [entity_ledgers.cwip, *(c.ledger_cwip for c in classes)] if l is not None]
+        out.compare(check=CHECK_CWIP_BALANCE, class_id=None, label="Entity - capital work in progress", item="cwip_balance",
+                    register=entity_ledgers.register_cwip, ledger=sum(mapped, ZERO) if mapped else None,
+                    finding_type=F_CWIP_BALANCE, subject=entity,
+                    message_if_higher="The CWIP register exceeds the ledger's work in progress by {amount}",
+                    message_if_lower="The ledger's work in progress exceeds the CWIP register by {amount}: projects missing from "
+                                     "the register, or cost not yet transferred out of work in progress",
+                    skip_if_both_zero=True)
 
     # ---- 6. fully depreciated assets still in use ------------------------------------------------------------------
     for a in sorted(assets, key=lambda x: x.code):

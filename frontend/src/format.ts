@@ -38,6 +38,7 @@ export const LINE_ITEM_LABEL: Record<string, string> = {
   disposal_cost: "Disposals (at cost)",
   disposal_proceeds: "Disposal proceeds",
   depreciation_charge: "Depreciation charge",
+  cwip_balance: "Capital work in progress",
 };
 
 export const CHECK_LABEL: Record<string, string> = {
@@ -47,6 +48,7 @@ export const CHECK_LABEL: Record<string, string> = {
   CAPITALISATION_THRESHOLD: "Capitalisation threshold",
   DISPOSALS: "Disposals",
   CWIP_PUT_TO_USE: "CWIP put to use",
+  CWIP_BALANCE: "CWIP register vs ledger",
   FULLY_DEPRECIATED_IN_USE: "Fully depreciated, in use",
 };
 
@@ -55,7 +57,7 @@ export const RECON_FINDING_TYPES = new Set([
   "LEDGER_NOT_MAPPED", "REGISTER_LEDGER_DIFFERENCE", "DEPRECIATION_DIFFERENCE", "ADDITIONS_DIFFERENCE",
   "ADDITION_BELOW_CAPITALISATION_THRESHOLD", "DISPOSAL_ZERO_CONSIDERATION", "DISPOSAL_PROCEEDS_DIFFERENCE",
   "DISPOSAL_COST_DIFFERENCE", "LEDGER_DISPOSAL_WITHOUT_REGISTER", "CWIP_NOT_TRANSFERRED", "FULLY_DEPRECIATED_IN_USE",
-  "ASSET_NOT_COMPUTABLE", "MAPPED_ACCOUNT_MISSING_FROM_TB", "TB_ACCOUNT_NOT_MAPPED",
+  "CWIP_LEDGER_DIFFERENCE", "ASSET_NOT_COMPUTABLE", "MAPPED_ACCOUNT_MISSING_FROM_TB", "TB_ACCOUNT_NOT_MAPPED",
 ]);
 
 export function humanise(code: string): string {

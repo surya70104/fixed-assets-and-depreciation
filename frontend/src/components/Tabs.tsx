@@ -5,7 +5,7 @@ export const TABS: { key: TabKey; label: string; pass: 1 | 2; number: number; bu
   { key: "blocks", label: "Blocks", pass: 1, number: 2 },
   { key: "reconciliation", label: "Reconciliation", pass: 1, number: 3 },
   { key: "verification", label: "Verification", pass: 2, number: 4, built: true },
-  { key: "cwip", label: "CWIP", pass: 2, number: 5 },
+  { key: "cwip", label: "CWIP", pass: 2, number: 5, built: true },
   { key: "outputs", label: "Outputs", pass: 2, number: 6 },
 ];
 

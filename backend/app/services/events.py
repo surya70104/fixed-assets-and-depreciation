@@ -142,7 +142,8 @@ def _apply_to_asset(db: Session, asset: Asset, events: list[AssetEvent], user_id
     db.flush()
     from app.services.components import sync_asset  # imported here because components reads events
     sync_asset(db, asset, user_id)
-    from app.services import revaluation, titles, verification  # a disposal changes what a programme still has to check
+    from app.services import cwip, revaluation, titles, verification  # a disposal changes what a programme still has to check
+    cwip.sync_asset(db, asset, user_id)  # a corrected put-to-use date can make a capitalisation late, or no longer late
     verification.sync_asset(db, asset, user_id)
     titles.sync_asset(db, asset, user_id)
     if not db.info.get("defer_component_sync"):

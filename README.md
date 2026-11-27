@@ -3,13 +3,13 @@
 One asset, three ledgers (Schedule II, Ind AS, income-tax block), and every statutory output generated from them.
 See `STAGE_0_ANALYSIS.md` for the plan and `docs/UNRESOLVED_QUESTIONS_REGISTER.md` for the researched open questions.
 
-**Status: Pass 1 (Stages 1-7) and Stages 8-10 (component accounting, physical verification, revaluation/impairment and title deeds) complete. Stages 11-15 (CWIP, CARO pack, Schedule III note, deferred tax, Outputs) are not built yet. See `docs/COMPONENT_CONVENTIONS.md`, `docs/VERIFICATION_CONVENTIONS.md` and `docs/REVALUATION_AND_TITLE_CONVENTIONS.md`.** Freehold land is supported as a class that is never depreciated.
+**Status: Pass 1 (Stages 1-7) and Stages 8-11 (component accounting, physical verification, revaluation/impairment and title deeds, capital work in progress) complete, with freehold land. Stages 12-15 (CARO pack, Schedule III note, deferred tax, Outputs) are not built yet. See the `docs/*_CONVENTIONS.md` files.**
 
 ## What is in the folder
 | Path | What it is |
 |---|---|
 | `backend/` | Python API (FastAPI), database models (SQLAlchemy), migrations (Alembic), tests (pytest) |
-| `frontend/` | React + TypeScript screens (Vite): Register, Blocks, Reconciliation, Verification. CWIP and Outputs are placeholders. |
+| `frontend/` | React + TypeScript screens (Vite): Register, Blocks, Reconciliation, Verification, CWIP. Outputs is a placeholder. |
 | `backend/fixtures/` | Sample Trial Balances (JSON) used when the real Financial Spine is not connected |
 | `docs/` | The researched register of open accounting, tax and legal questions |
 | `.env` | Your private settings (database password). Never committed. Copy from `.env.example`. |
