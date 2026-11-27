@@ -12,7 +12,7 @@ from app.db import get_db
 from app.models import AppUser, AssetClass, VerificationProgramme
 from app.schemas_verification import (
     AddAssetsIn, AddAssetsOut, CandidateOut, CoverageOut, HistoryEntryOut, ItemOut, ProgrammeIn, ProgrammeOut, ReportOut,
-    TreatmentIn, TreatmentOut, VerificationIn, VerificationOut,
+    ScanResultsIn, ScanResultsOut, TreatmentIn, TreatmentOut, VerificationIn, VerificationOut,
 )
 from app.services import components
 from app.services import verification as service
@@ -100,6 +100,14 @@ def remove_item(item_id: int, db: Db, user: Writer) -> None:
 @router.post("/items/{item_id}/verifications", response_model=VerificationOut, status_code=201)
 def record_verification(item_id: int, body: VerificationIn, db: Db, user: Writer):
     return service.record_verification(db, user.id, service.get_item(db, item_id), **body.model_dump())
+
+
+@router.post("/programmes/{programme_id}/scan-results", response_model=ScanResultsOut, status_code=201)
+def import_scan_results(programme_id: int, body: ScanResultsIn, db: Db, user: Writer) -> ScanResultsOut:
+    """Record scanned results for assets selected in the programme: all rows, or none."""
+    rows = [service.ScanRow(**r.model_dump()) for r in body.rows]
+    recorded = service.import_scan_results(db, user.id, service.get_programme(db, programme_id), rows)
+    return ScanResultsOut(recorded=len(recorded), discrepancies=sum(1 for r in recorded if r.discrepancy_type))
 
 
 @router.post("/items/{item_id}/treatments", response_model=TreatmentOut, status_code=201)

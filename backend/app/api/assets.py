@@ -10,9 +10,12 @@ from sqlalchemy.orm import Session
 from app.api.deps import current_user, writer
 from app.db import get_db
 from app.models import Asset, AssetBasis, AssetClass, AppUser, Finding
-from app.schemas_assets import AssetClassCreate, AssetClassOut, AssetCreate, AssetOut, BasisIn, BasisOut
+from app.schemas_assets import (
+    AssetClassCreate, AssetClassOut, AssetCreate, AssetOut, BasisIn, BasisOut, ParticularsIn, SplitIn, SplitOut, SplitRowOut,
+    IndicatorIn, IndicatorOut,
+)
 from app.services import assets as service
-from app.services import verification
+from app.services import splits, verification
 from app.services.assets import AssetData, BasisData, ComponentData, ComponentOpeningData, OpeningBalanceData
 
 router = APIRouter(prefix="/api")
@@ -85,3 +88,47 @@ def put_basis(asset_id: int, basis: str, body: BasisIn, db: Db, user: Annotated[
         from app.errors import ServiceError
         raise ServiceError(422, "The basis in the URL and in the body must be the same")
     return service.upsert_basis(db, user.id, asset, BasisData(**body.model_dump()))
+
+
+@router.patch("/assets/{asset_id}/particulars", response_model=AssetOut, tags=["Assets"])
+def set_particulars(asset_id: int, body: ParticularsIn, db: Db, user: Annotated[AppUser, Depends(writer)]) -> AssetOut:
+    """Record the quantity, or a location that was never recorded. A recorded location moves only through a transfer."""
+    asset = service.get_asset(db, asset_id)
+    service.set_particulars(db, user.id, asset, quantity=body.quantity, location=body.location)
+    return asset_out(db, asset)
+
+
+@router.post("/assets/{asset_id}/split", response_model=SplitOut, status_code=201, tags=["Assets"])
+def split_asset(asset_id: int, body: SplitIn, db: Db, user: Annotated[AppUser, Depends(writer)]) -> SplitOut:
+    """Split significant parts out of an asset that is already on the register, as at the first day of a financial year.
+    Gross cost, accumulated depreciation and net block are divided; their totals do not change."""
+    asset = service.get_asset(db, asset_id)
+    parts = [splits.PartData(code=p.code, description=p.description, cost=p.cost, quantity=p.quantity,
+                             lives=[splits.PartLife(**x.model_dump()) for x in p.lives]) for p in body.parts]
+    children = splits.split_asset(db, user.id, asset, split_on=body.split_on, reason=body.reason, parts=parts)
+    return SplitOut(asset=asset_out(db, asset), parts=[asset_out(db, c) for c in children])
+
+
+@router.get("/assets/{asset_id}/splits", response_model=list[SplitRowOut], tags=["Assets"])
+def list_splits(asset_id: int, db: Db, _: Annotated[AppUser, Depends(current_user)]) -> list:
+    """The splits this asset took part in, as the asset that was split or as a part."""
+    service.get_asset(db, asset_id)
+    return splits.history_of(db, asset_id)
+
+
+def _indicator(row) -> IndicatorOut:
+    out = IndicatorOut.model_validate(row)
+    out.source = service.indicator_source(row.category)
+    return out
+
+
+@router.get("/assets/{asset_id}/impairment-indicators", response_model=list[IndicatorOut], tags=["Assets"])
+def list_indicators(asset_id: int, db: Db, _: Annotated[AppUser, Depends(current_user)]) -> list[IndicatorOut]:
+    service.get_asset(db, asset_id)
+    return [_indicator(r) for r in service.indicators_of(db, asset_id)]
+
+
+@router.post("/assets/{asset_id}/impairment-indicators", response_model=IndicatorOut, status_code=201, tags=["Assets"])
+def record_indicator(asset_id: int, body: IndicatorIn, db: Db, user: Annotated[AppUser, Depends(writer)]) -> IndicatorOut:
+    """Log a sign of possible impairment. No recoverable amount is calculated."""
+    return _indicator(service.record_indicator(db, user.id, service.get_asset(db, asset_id), **body.model_dump()))

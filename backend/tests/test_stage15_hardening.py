@@ -19,7 +19,7 @@ HUGE = "99999999999999999999"
 NUL = "ab\x00cd"
 MODULES = ["app.schemas", "app.schemas_assets", "app.schemas_caro", "app.schemas_components", "app.schemas_cwip",
            "app.schemas_deferred_tax", "app.schemas_property", "app.schemas_recon", "app.schemas_tax",
-           "app.schemas_verification", "app.schemas_depreciation", "app.api.basis"]
+           "app.schemas_verification", "app.schemas_depreciation", "app.schemas_schedule_iii", "app.api.basis"]
 
 
 # ================================================================================================= dates ==============

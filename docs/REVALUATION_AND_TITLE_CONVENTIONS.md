@@ -19,6 +19,10 @@ Sources: specification sections 6 to 8 and acceptance tests 8 and 9; register it
 * Gross is unchanged; accumulated depreciation **and impairment** rises. It is not part of the depreciation charge.
 * The same loss applies to both books bases. **Reversals are not modelled.**
 
+* **Indicator log (Stage 16):** a dated entry with a category and what was observed, with or without an impairment. An
+  impairment may point to one dated on or before it. The categories (four from outside the company, four from within) are
+  the app's own list, not a quotation of a standard. No recoverable amount is calculated. Entries cannot be edited.
+
 ## Both
 * The same events feed both books bases; each reaches its own change. An event that would leave the books impossible to work
   out is refused. The income-tax block and the asset's historical cost are not changed.

@@ -28,6 +28,7 @@ export const LEDGER_ROLE_LABEL: Record<string, string> = {
   depreciation_expense: "Depreciation expense",
   disposal_proceeds: "Disposal proceeds",
   cwip: "CWIP",
+  expense_review: "Expense account (check for capital items)",
 };
 
 export const LINE_ITEM_LABEL: Record<string, string> = {
@@ -48,6 +49,7 @@ export const CHECK_LABEL: Record<string, string> = {
   CAPITALISATION_THRESHOLD: "Capitalisation threshold",
   DISPOSALS: "Disposals",
   CWIP_PUT_TO_USE: "CWIP put to use",
+  EXPENSE_WRITTEN_OFF: "Purchases written off as expense",
   CWIP_BALANCE: "CWIP register vs ledger",
   FULLY_DEPRECIATED_IN_USE: "Fully depreciated, in use",
 };
@@ -58,9 +60,22 @@ export const RECON_FINDING_TYPES = new Set([
   "ADDITION_BELOW_CAPITALISATION_THRESHOLD", "DISPOSAL_ZERO_CONSIDERATION", "DISPOSAL_PROCEEDS_DIFFERENCE",
   "DISPOSAL_COST_DIFFERENCE", "LEDGER_DISPOSAL_WITHOUT_REGISTER", "CWIP_NOT_TRANSFERRED", "FULLY_DEPRECIATED_IN_USE",
   "CWIP_LEDGER_DIFFERENCE", "ASSET_NOT_COMPUTABLE", "MAPPED_ACCOUNT_MISSING_FROM_TB", "TB_ACCOUNT_NOT_MAPPED",
+  "EXPENSE_ABOVE_CAPITALISATION_THRESHOLD",
 ]);
 
 export function humanise(code: string): string {
   const text = code.replace(/_/g, " ").toLowerCase();
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
+
+/** The app's own list of impairment indicator kinds (the first four come from outside the company). */
+export const INDICATOR_LABEL: Record<string, string> = {
+  market_value_decline: "Fall in market value",
+  adverse_environment: "Adverse change in markets, technology or law",
+  interest_rates: "Rise in interest rates",
+  other_external: "Other outside sign",
+  damage_or_obsolescence: "Damage or obsolescence",
+  change_in_use: "Idle, restructuring or change in use",
+  poor_performance: "Performing worse than expected",
+  other_internal: "Other sign within the company",
+};

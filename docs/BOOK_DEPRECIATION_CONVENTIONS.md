@@ -17,7 +17,7 @@ makes where the law or the standards leave room. **Each one is a judgement call 
 | 10 | Improvement, written down value | The asset's own WDV rate applied to the improvement, from its date. | Keeps one rate per asset. |
 | 11 | Cut-over date | An opening balance must be dated the **first day of a financial year**. Years before it are empty. Improvements dated before it are ignored with a warning. | The accumulated depreciation is "as at" that date; a mid-year opening would leave the first year's roll-forward undefined. |
 | 12 | Disposal | Carrying amount = cost - accumulated depreciation **after** charging up to the disposal date. Book gain/loss = consideration - carrying amount. Whole asset (including improvements) is derecognised. No consideration recorded = no gain figure, with a warning. | Ind AS 16 paras 67-68. |
-| 13 | Not modelled | Transfer events are listed as warnings (`EVENT_NOT_MODELLED`). Monthly and quarterly conventions are refused. Revaluation and impairment are modelled since Stage 10 (see `REVALUATION_AND_TITLE_CONVENTIONS.md`); components since Stage 8. | Out of scope. |
+| 13 | Transfers, and what is not modelled | A transfer between the company's own locations changes no figure (Stage 16); one recorded earlier without a location is still listed as `EVENT_NOT_MODELLED`. Monthly and quarterly conventions are refused. Revaluation and impairment are modelled since Stage 10 (see `REVALUATION_AND_TITLE_CONVENTIONS.md`); components since Stage 8. | Out of scope. |
 | 14 | Rounding | Each charge is rounded once to paise, half up. | `app/money.py`. |
 
 ## Open questions for the CA
@@ -27,6 +27,8 @@ makes where the law or the standards leave room. **Each one is a judgement call 
 * Convention 8: is a whole-year multiplier acceptable, or must shifts be tracked per period?
 
 ## Changing useful life, residual value or method
+Splitting an asset into parts is described in `COMPONENT_CONVENTIONS.md`.
+
 Sources: Ind AS 16 paragraphs 51 and 61, with Ind AS 8 on changes in estimates and errors (AS 10 likewise). **A CA should
 confirm the treatment.** Until this fix, an edit recalculated every year, including past ones.
 

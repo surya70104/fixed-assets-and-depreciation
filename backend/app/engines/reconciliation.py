@@ -13,6 +13,9 @@ The six checks (specification section 5):
   4. DISPOSALS                    disposals with no consideration; disposal proceeds / cost credits that do not match the register
   5. CWIP_PUT_TO_USE              assets put to use in the year whose cost looks to be still sitting in CWIP
   6. FULLY_DEPRECIATED_IN_USE     undisposed assets at their residual value: a useful-life review point
+  7. EXPENSE_WRITTEN_OFF          expense accounts a person mapped for review (such as repairs) whose balance is above the
+                                  capitalisation threshold. A Trial Balance holds account TOTALS only, so this says where to
+                                  look; it cannot see a single purchase and does not say that anything was wrongly expensed
 
 Where a Trial Balance figure is simply not available (no account mapped, or the source has no movement), the line says
 `unmapped` or `not_checked`. It never pretends to match.
@@ -41,6 +44,7 @@ CHECK_DISPOSALS = "DISPOSALS"
 CHECK_CWIP = "CWIP_PUT_TO_USE"
 CHECK_CWIP_BALANCE = "CWIP_BALANCE"
 CHECK_FULLY_DEPRECIATED = "FULLY_DEPRECIATED_IN_USE"
+CHECK_EXPENSED = "EXPENSE_WRITTEN_OFF"
 
 F_LEDGER_NOT_MAPPED = "LEDGER_NOT_MAPPED"
 F_REGISTER_LEDGER = "REGISTER_LEDGER_DIFFERENCE"
@@ -54,6 +58,7 @@ F_LEDGER_DISPOSAL_NO_REGISTER = "LEDGER_DISPOSAL_WITHOUT_REGISTER"
 F_CWIP = "CWIP_NOT_TRANSFERRED"
 F_CWIP_BALANCE = "CWIP_LEDGER_DIFFERENCE"
 F_FULLY_DEPRECIATED = "FULLY_DEPRECIATED_IN_USE"
+F_EXPENSED = "EXPENSE_ABOVE_CAPITALISATION_THRESHOLD"
 
 LineStatus = Literal["matched", "difference", "flagged", "unmapped", "not_checked"]
 
@@ -95,6 +100,7 @@ class EntityLedgers:
     proceeds: Decimal | None = None
     cwip: Decimal | None = None
     register_cwip: Decimal | None = None  # the CWIP register's total at year end (None = no projects are recorded)
+    expense_review: tuple[tuple[str, str, Decimal], ...] = ()  # (account code, name, balance) of accounts mapped for review
 
 
 @dataclass(frozen=True)
@@ -342,6 +348,9 @@ def reconcile(
                                   f"{_inr(config.capitalisation_threshold)}: possible revenue expenditure capitalised"),
                          details={"addition": str(_q(tested)), "threshold": str(_q(config.capitalisation_threshold))})
 
+    # ---- 7. purchases that may have been written off in expense accounts ------------------------------------------
+    _expense_check(out, entity_ledgers, config)
+
     # ---- 4a. disposals with no consideration -------------------------------------------------------------------------
     for a in sorted(assets, key=lambda x: x.code):
         if a.disposed_in_year and (a.consideration is None or a.consideration == ZERO):
@@ -377,6 +386,34 @@ def reconcile(
                      details={"carrying_amount": str(_q(a.closing_wdv)), "residual": str(_q(a.residual))})
 
     return ReconResult(tuple(out.lines), tuple(out.findings.values()))
+
+
+def _expense_check(out: _Collector, ledgers: EntityLedgers, config: ReconConfig) -> None:
+    label = "Expense accounts"
+    if not ledgers.expense_review:
+        out.not_checked(check=CHECK_EXPENSED, class_id=None, label=label, item="expensed",
+                        message="No expense account is mapped for review (for example repairs and maintenance), so purchases "
+                                "written off as expense were not looked for.")
+        return
+    if config.capitalisation_threshold is None:
+        out.not_checked(check=CHECK_EXPENSED, class_id=None, label=label, item="expensed",
+                        message="No capitalisation threshold is set for this entity, so expense accounts were not tested.")
+        return
+    limit = config.capitalisation_threshold
+    for code, name, balance in sorted(ledgers.expense_review):
+        what = f"{code} {name}".strip()
+        if balance <= limit:
+            out.line(check_code=CHECK_EXPENSED, class_id=None, subject_label=what, line_item="expensed", register_amount=None,
+                     ledger_amount=balance, difference=None, status="matched",
+                     message=f"The balance is not above the capitalisation threshold of {_inr(limit)}.")
+            continue
+        message = (f"The account holds {_inr(balance)}, above the capitalisation threshold of {_inr(limit)}. A Trial Balance "
+                   "shows only the account total: examine the vouchers for purchases of assets written off as expense")
+        key = f"{CHECK_EXPENSED}:expensed:account-{code}"
+        out.line(check_code=CHECK_EXPENSED, class_id=None, subject_label=what, line_item="expensed", register_amount=None,
+                 ledger_amount=balance, difference=None, status="flagged", message=message, finding_key=key)
+        out.finding(FindingDraft(key, F_EXPENSED, "warning", "entity", config.entity_id, f"{what}: {message}",
+                                 {"account_code": code, "balance": str(_q(balance)), "threshold": str(_q(limit))}))
 
 
 def _proceeds(out: _Collector, class_id: int | None, label: str, register: Decimal, disposal_count: int,

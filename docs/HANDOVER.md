@@ -2,7 +2,7 @@
 
 For the senior reviewing the module and whoever attaches it to the workbench.
 
-**All 15 build stages are done. Built and tested is not the same as complete or ready for real use.** The specification audit is
+**All 16 build stages are done. Built and tested is not the same as complete or ready for real use.** The specification audit is
 in [`AUDIT_REPORT.md`](AUDIT_REPORT.md).
 
 ## What it is
@@ -24,6 +24,10 @@ Subject to the gaps below and to CA review.
 * Revaluation with the 10% test by class; impairment events; title deeds entered once for both disclosures.
 * CWIP and intangibles-under-development ageing and the completion schedule.
 * CARO 3(i) facts, the Schedule III movement note with comparative, and the deferred tax bridge by tax block.
+* Transfers that move the register; splitting an existing asset into components; the yearly review for AS companies.
+* Missing quantity or location in CARO (a); the benami representation attached as a file.
+* Expense accounts above the capitalisation threshold flagged for review; scanned verification results; an impairment
+  indicator log; earlier-year figures typed into the Schedule III note.
 * The specification's ten acceptance tests (table at the end), and one company's year run through every output.
 * A new installation: user 1 and the rule editions, no company, no sample numbers.
 
@@ -38,6 +42,22 @@ Subject to the gaps below and to CA review.
 3. First-time set-up (`scripts/initial_setup.py`) creates user 1 and loads the rules, with no company.
 4. CWIP no longer shows "Loading" for ever with no company; demo wording removed from empty screens; unused code removed.
 
+## Completed in Stage 16, and its limits
+Run `alembic upgrade head` (migration 0014) after updating: the app will not work on the older database.
+
+| Area | What to know |
+|---|---|
+| Transfers | A move between the company's own locations. It changes the location only. A part moves with its whole asset. Only the latest transfer can be corrected |
+| Splitting | Only as at the **first day of a financial year**, and not before a later improvement, revaluation, impairment, disposal or basis change. **It cannot be undone**, and nothing dated earlier can then be added or changed on the asset or its parts. A part has no purchase event, so tax blocks are untouched. Totals are exact on the split date; later, rounding can differ by up to a paisa a year |
+| AS 10 review | An AS company reviews its Schedule II basis |
+| Quantity | Optional, never assumed. **Assets entered earlier keep the 1 they were given** |
+| Benami document | PDF, PNG, JPEG or .docx up to 5 MB, **stored in the database** (include it in backups). Checked by name and first bytes; **no virus scan**. It cannot be removed: record a new representation |
+| Written-off check | Map expense accounts as "Expense account (check for capital items)". It flags **account totals** above the threshold; a person examines the vouchers |
+| Scanned results | CSV text, up to 2,000 rows, all or nothing. No barcode or image reading |
+| Impairment indicators | A log only. The categories are the app's own list; no recoverable amount |
+| Earlier-year figures | Typed from signed accounts, **only** where the app cannot work the year out. Labelled as typed; only the arithmetic and the carry-forward are checked |
+| Printing | Schedule III note and deferred tax bridge checked as PDF (headless Edge). CARO pack and paper not checked |
+
 ## Known Gaps & CA Review Items
 
 ### Requirements missing or only partly met
@@ -47,18 +67,11 @@ Subject to the gaps below and to CA review.
 | **Section 33(11)** | Unabsorbed depreciation carried forward is **not calculated** (needs taxable profits) |
 | **Leased building capex, 33(6)** | Can be entered as an ordinary building asset; the app does not identify or treat it separately |
 | Additional depreciation, 33(8) | Only ships are excluded in code. Second-hand assets, office appliances, road vehicles, office or residential installation and the kind of business rest on **one tick box** |
-| **AS 10 yearly review** | The annual review of useful life and residual value lists only Ind AS bases: **an AS company gets no assets to review** |
 | **Deferred tax by class** | The books net block is shown by class, but the **difference and deferred tax are by tax block only**. "The difference by class" needs a CA's allocation rule |
-| **Splitting existing assets** | An asset already in the register **cannot be split into components**; only at first entry (new or cut-over) |
-| **Transfers** | A transfer can be recorded, but **books and location do not change**; tax only warns. No ledger or register update follows |
-| **CARO (e) attachment** | The benami representation is a **text reference only; no document can be attached**. The app stores no attachments at all |
-| CARO (a) quantity | Quantity defaults to 1, so an asset **lacking quantity can never be listed** |
-| Capital expenditure written off | Only additions in the register are tested against the threshold; **expense accounts are not examined** |
-| Scanned verification results | Entered one at a time with free-text evidence; no scan source field or bulk intake |
-| Impairment indicators | One free-text box on the impairment event; no separate record of indicators |
-| Schedule III comparative | For assets brought forward, the prior year cannot be entered: it is marked **Incomplete** |
+| Capital expenditure written off | Only **account totals** of mapped expense accounts are compared with the threshold; single purchases cannot be seen from a Trial Balance |
 | Rule library | Its own library, not the Compliance Calendar's. **The seeded rules are marked unverified** |
-| Printing | Browser print only, checked on screen. **Never printed or saved as PDF.** No file export |
+| Financial Spine | **Never connected.** Reconciliation has been tried on sample and test data only (see "Before real use") |
+| File export | Browser print only. No Excel or file export |
 | Not built or not asked | Form 3CD Clause 18, part capitalisation of CWIP, impairment reversals, revaluation reserve entries, rounding to lakhs |
 
 The data model calculates some values the specification lists as columns (`asset_basis` opening WDV, charge, closing WDV;
@@ -71,6 +84,7 @@ The data model calculates some values the specification lists as columns (`asset
 4. The deferred tax method, a split by class, leased assets, and revaluation. Ind AS 12 and AS 22 were not verified.
 5. Schedule III and CARO formats and wording; the 10% test base; the date from which CWIP ageing starts.
 6. Revaluation and impairment treatment; the AS 10 review.
+7. Splitting: dividing past depreciation in proportion to cost, and closing the history before the split date.
 
 ## Before real use
 ### 1. Access control (the workbench has to provide it)
@@ -98,8 +112,8 @@ Assets do not arrive from the workbench unless that is built too.
 * Python and npm packages were not scanned for known vulnerabilities.
 
 ### Kept on purpose although no screen uses them
-`entity_member`; `POST /api/entities`; `GET /api/health`; read and history calls for blocks, rules, disposals, benami entries
-and deferred tax rates. The business-use percentage on an asset is stored and raises a warning but **does not change any
+`entity_member`; `POST /api/entities`; `GET /api/health`; read and history calls for blocks, rules, disposals, benami entries,
+splits, typed-in comparatives and deferred tax rates. The business-use percentage on an asset is stored and raises a warning but **does not change any
 figure** (33(3)(b) needs a CA's proportion). The component "part percentage" is guidance only.
 
 ## The specification's ten acceptance tests

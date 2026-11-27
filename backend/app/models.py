@@ -33,6 +33,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    LargeBinary,
     MetaData,
     Numeric,
     SmallInteger,
@@ -43,7 +44,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, ExcludeConstraint
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 NAMING_CONVENTION = {
     "ix": "ix_%(column_0_label)s",
@@ -68,7 +69,8 @@ EVENT_TYPES = ("opening_balance", "acquire", "commission", "improve", "revalue",
 FINDING_SEVERITIES = ("defect", "warning")
 FINDING_STATUSES = ("open", "resolved")
 RESOLUTION_KINDS = ("fixed", "explained")
-LEDGER_ROLES = ("gross_block", "accumulated_depreciation", "depreciation_expense", "disposal_proceeds", "cwip")
+# expense_review: an expense account to be looked at for capital purchases written off (Stage 16)
+LEDGER_ROLES = ("gross_block", "accumulated_depreciation", "depreciation_expense", "disposal_proceeds", "cwip", "expense_review")
 RECON_STATUSES = ("clean", "differences")
 RECON_LINE_STATUSES = ("matched", "difference", "flagged", "unmapped", "not_checked", "explained")
 RULE_KINDS = ("schedule_ii_life", "tax_rate", "other")
@@ -197,7 +199,8 @@ class Asset(Base):
     asset_class_id: Mapped[int] = mapped_column(BigInteger)
     asset_category: Mapped[str] = mapped_column(String(24))  # ppe | intangible | rou
     location: Mapped[str | None] = mapped_column(Text)
-    quantity: Mapped[Decimal] = mapped_column(Numeric(18, 3), server_default="1")
+    quantity: Mapped[Decimal | None] = mapped_column(Numeric(18, 3))  # None = nobody has recorded it (CARO 3(i)(a))
+    split_on: Mapped[dt.date | None] = mapped_column(Date)  # set on a part split out of an existing asset (Stage 16)
     parent_asset_id: Mapped[int | None] = mapped_column(ForeignKey("asset.id"))
     is_component: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     invoice_ref: Mapped[str | None] = mapped_column(Text)
@@ -292,6 +295,9 @@ class AssetEvent(Base):
     valuer: Mapped[str | None] = mapped_column(Text)
     valuer_registration: Mapped[str | None] = mapped_column(Text)
     is_registered_valuer: Mapped[bool | None] = mapped_column(Boolean)  # revaluations: CARO 3(i)(d)
+    from_location: Mapped[str | None] = mapped_column(Text)  # transfer: where the register had it before
+    to_location: Mapped[str | None] = mapped_column(Text)  # transfer: where it moved to
+    indicator_id: Mapped[int | None] = mapped_column(ForeignKey("impairment_indicator.id"))  # impair: what prompted it
     evidence: Mapped[str | None] = mapped_column(Text)
     supersedes_event_id: Mapped[int | None] = mapped_column(ForeignKey("asset_event.id"))
     correction_reason: Mapped[str | None] = mapped_column(Text)
@@ -636,6 +642,8 @@ class Verification(Base):
     __mapper_args__ = {"eager_defaults": True}
     __table_args__ = (
         CheckConstraint("length(trim(verified_by)) > 0", name="verifier_named"),
+        CheckConstraint("source = 'manual' OR (source = 'scan' AND length(trim(coalesce(scan_reference, ''))) > 0)",
+                        name="source"),
         CheckConstraint("discrepancy_type IS NULL OR " + _in("discrepancy_type", DISCREPANCY_TYPES), name="discrepancy_type"),
         CheckConstraint("found OR discrepancy_type IS NOT DISTINCT FROM 'missing'", name="not_found_is_missing"),
         CheckConstraint("discrepancy_type IS NULL OR length(trim(coalesce(discrepancy_note, ''))) > 0",
@@ -655,7 +663,9 @@ class Verification(Base):
     discrepancy_note: Mapped[str | None] = mapped_column(Text)
     evidence: Mapped[str | None] = mapped_column(Text)
     register_location: Mapped[str | None] = mapped_column(Text)  # what the register said at the time
-    register_quantity: Mapped[Decimal] = mapped_column(Numeric(18, 3))
+    register_quantity: Mapped[Decimal | None] = mapped_column(Numeric(18, 3))
+    source: Mapped[str] = mapped_column(String(10), server_default="manual")  # manual | scan
+    scan_reference: Mapped[str | None] = mapped_column(Text)  # which scan, file or device batch it came from
     correction_reason: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -806,8 +816,8 @@ class AssetBasisRevision(Base):
     __mapper_args__ = {"eager_defaults": True}
     __table_args__ = (
         ForeignKeyConstraint(["asset_id", "entity_id"], ["asset.id", "asset.entity_id"], name="fk_asset_basis_revision_asset_entity"),
-        CheckConstraint("kind IN ('estimate', 'correction')", name="kind"),
-        CheckConstraint("(kind = 'estimate') = (effective_from IS NOT NULL)", name="date_for_estimate"),
+        CheckConstraint("kind IN ('estimate', 'correction', 'split')", name="kind"),
+        CheckConstraint("(kind IN ('estimate', 'split')) = (effective_from IS NOT NULL)", name="date_for_estimate"),
         CheckConstraint("length(trim(reason)) > 0", name="reason"),
         Index("ix_asset_basis_revision_basis", "asset_basis_id"),
     )
@@ -878,7 +888,8 @@ class CaroBenami(Base):
     has_proceedings: Mapped[bool] = mapped_column(Boolean)  # any initiated or pending against the company
     proceedings_details: Mapped[str | None] = mapped_column(Text)
     disclosed_in_financial_statements: Mapped[bool | None] = mapped_column(Boolean)
-    representation_reference: Mapped[str] = mapped_column(Text)  # which letter / document (the file itself is not stored)
+    representation_reference: Mapped[str] = mapped_column(Text)  # which letter / document (the file: CaroDocument)
+    document: Mapped["CaroDocument | None"] = relationship(viewonly=True, uselist=False, lazy="selectin")
     represented_by: Mapped[str] = mapped_column(String(200))
     represented_on: Mapped[dt.date] = mapped_column(Date)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
@@ -906,3 +917,120 @@ class DeferredTaxRate(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     version: Mapped[int] = mapped_column(Integer, server_default="1", server_onupdate=FetchedValue())
 
+
+INDICATOR_CATEGORIES = ("market_value_decline", "adverse_environment", "interest_rates", "other_external",
+                        "damage_or_obsolescence", "change_in_use", "poor_performance", "other_internal")
+
+
+class ImpairmentIndicator(Base):
+    """Something a person noticed that may mean an asset is impaired (Stage 16). Recording one computes nothing."""
+
+    __tablename__ = "impairment_indicator"
+    __mapper_args__ = {"eager_defaults": True}
+    __table_args__ = (
+        CheckConstraint(_in("category", INDICATOR_CATEGORIES), name="category"),
+        CheckConstraint("length(trim(description)) > 0", name="described"),
+        Index("ix_impairment_indicator_asset", "asset_id"),
+    )
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"))
+    asset_id: Mapped[int] = mapped_column(ForeignKey("asset.id"))
+    identified_on: Mapped[dt.date] = mapped_column(Date)
+    category: Mapped[str] = mapped_column(String(30))
+    description: Mapped[str] = mapped_column(Text)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    version: Mapped[int] = mapped_column(Integer, server_default="1", server_onupdate=FetchedValue())
+
+
+class AssetSplit(Base):
+    """A part taken out of an existing asset, one row per books basis (Stage 16). The amounts are what moved on `split_on`:
+    the part's share of the gross amount and of the accumulated depreciation as they stood at the start of that day."""
+
+    __tablename__ = "asset_split"
+    __mapper_args__ = {"eager_defaults": True}
+    __table_args__ = (
+        CheckConstraint(_in("basis", BASES), name="basis"),
+        CheckConstraint("register_cost > 0 AND cost >= 0 AND accumulated >= 0 AND accumulated <= cost", name="amounts"),
+        UniqueConstraint("child_asset_id", "basis"),
+        Index("ix_asset_split_parent", "parent_asset_id"),
+    )
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"))
+    parent_asset_id: Mapped[int] = mapped_column(ForeignKey("asset.id"))
+    child_asset_id: Mapped[int] = mapped_column(ForeignKey("asset.id"))
+    basis: Mapped[str] = mapped_column(String(20))
+    split_on: Mapped[dt.date] = mapped_column(Date)
+    register_cost: Mapped[Decimal] = mapped_column(Money)  # the part's share of the register cost (same on each basis)
+    cost: Mapped[Decimal] = mapped_column(Money)
+    accumulated: Mapped[Decimal] = mapped_column(Money)
+    reason: Mapped[str] = mapped_column(Text)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    version: Mapped[int] = mapped_column(Integer, server_default="1", server_onupdate=FetchedValue())
+
+
+class CaroDocument(Base):
+    """The file attached to a benami representation (CARO 3(i)(e): "recorded, with the representation attached")."""
+
+    __tablename__ = "caro_document"
+    __mapper_args__ = {"eager_defaults": True}
+    __table_args__ = (
+        CheckConstraint("size_bytes > 0 AND size_bytes = octet_length(content)", name="size"),
+        UniqueConstraint("benami_id"),
+    )
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"))
+    benami_id: Mapped[int] = mapped_column(ForeignKey("caro_benami.id"))
+    file_name: Mapped[str] = mapped_column(String(200))
+    content_type: Mapped[str] = mapped_column(String(100))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    content: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    version: Mapped[int] = mapped_column(Integer, server_default="1", server_onupdate=FetchedValue())
+
+
+COMPARATIVE_AMOUNTS = ("gross_opening", "additions", "gross_revaluation", "gross_disposals", "gross_closing",
+                       "accumulated_opening", "charge", "impairment", "accumulated_disposals", "accumulated_revaluation",
+                       "accumulated_closing")
+
+
+class ComparativeFigure(Base):
+    """Last year's movement for one class, typed in from the signed accounts when the app cannot work it out (Stage 16)."""
+
+    __tablename__ = "comparative_figure"
+    __mapper_args__ = {"eager_defaults": True}
+    __table_args__ = (
+        CheckConstraint(_in("basis", BASES), name="basis"),
+        CheckConstraint("gross_closing = gross_opening + additions + gross_revaluation - gross_disposals", name="gross_adds_up"),
+        CheckConstraint("accumulated_closing = accumulated_opening + charge + impairment - accumulated_disposals "
+                        "- accumulated_revaluation", name="accumulated_adds_up"),
+        CheckConstraint("length(trim(source_reference)) > 0", name="source_given"),
+        Index("ix_comparative_figure_year", "entity_id", "fy_start_year"),
+    )
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"))
+    fy_start_year: Mapped[int] = mapped_column(SmallInteger)  # the year the figures are FOR (the comparative year)
+    basis: Mapped[str] = mapped_column(String(20))
+    asset_class_id: Mapped[int] = mapped_column(ForeignKey("asset_class.id"))
+    gross_opening: Mapped[Decimal] = mapped_column(Money)
+    additions: Mapped[Decimal] = mapped_column(Money)
+    gross_revaluation: Mapped[Decimal] = mapped_column(Money)
+    gross_disposals: Mapped[Decimal] = mapped_column(Money)
+    gross_closing: Mapped[Decimal] = mapped_column(Money)
+    accumulated_opening: Mapped[Decimal] = mapped_column(Money)
+    charge: Mapped[Decimal] = mapped_column(Money)
+    impairment: Mapped[Decimal] = mapped_column(Money)
+    accumulated_disposals: Mapped[Decimal] = mapped_column(Money)
+    accumulated_revaluation: Mapped[Decimal] = mapped_column(Money)
+    accumulated_closing: Mapped[Decimal] = mapped_column(Money)
+    source_reference: Mapped[str] = mapped_column(Text)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    version: Mapped[int] = mapped_column(Integer, server_default="1", server_onupdate=FetchedValue())

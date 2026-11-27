@@ -85,7 +85,7 @@ def build_register(db: Session, user_id: int, entity: Entity) -> dict[str, int]:
 
     def asset(code, desc, cls_code, cost, location, *, acquired=None, put=None, bases, openings=(), **kw) -> Asset:
         return register_asset(db, user_id, AssetData(
-            entity_id=eid, code=code, description=desc, asset_class_id=cls[cls_code], cost=D(cost), location=location,
+            entity_id=eid, code=code, description=desc, asset_class_id=cls[cls_code], cost=D(cost), location=location, quantity=D(1),
             acquired_on=acquired, put_to_use_on=put, bases=list(bases), opening_balances=list(openings), **kw))
 
     d = dt.date

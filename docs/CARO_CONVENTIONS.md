@@ -28,9 +28,11 @@ Ind AS 16 for Ind AS and voluntary Ind AS companies, otherwise Schedule II. It c
 ## Limits
 * The pack is worked out when opened. It is **not frozen or signed off**, so a later change to the register changes it.
 * Location, verification status and title-deed answers are as recorded **today**, not as they stood at the year end.
-* Quantity defaults to 1, so a quantity nobody checked cannot be detected.
+* A tangible asset with no quantity is listed under (a). Assets entered before Stage 16 were given 1 automatically, and the
+  app cannot tell whether that was ever checked.
 * (a) checks the particulars this register holds. It is not the whole list in the ICAI guidance (register N26).
 * (b) is assessed programme by programme: two programmes that each cover half the assets are not added together.
 * (d) shows the 10% test on both opening and closing net carrying value (register Q11).
-* (e) records a reference to the representation; **the document itself is not uploaded or stored**.
+* (e) needs the representation's reference **and the document** (PDF, PNG, JPEG or .docx, up to 5 MB), kept in the database.
+  Without it the limb says information is missing. The file is checked by name and first bytes, not scanned for viruses.
 * "Print or save as PDF" prints the screen through the browser. There is no file export.

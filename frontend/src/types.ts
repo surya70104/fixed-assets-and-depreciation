@@ -50,7 +50,8 @@ export interface Asset {
   asset_class_id: number;
   asset_category: Category;
   location: string | null;
-  quantity: string;
+  quantity: string | null;
+  split_on?: string | null;
   cost: string;
   invoice_ref: string | null;
   acquired_on: string | null;
@@ -99,7 +100,19 @@ export interface EntityBook {
   assets_with_errors: number;
 }
 
-export interface AssetEvent { is_registered_valuer: boolean | null;
+export type IndicatorCategory = "market_value_decline" | "adverse_environment" | "interest_rates" | "other_external"
+  | "damage_or_obsolescence" | "change_in_use" | "poor_performance" | "other_internal";
+
+export interface ImpairmentIndicator {
+  id: number; asset_id: number; identified_on: string; category: IndicatorCategory; source: "external" | "internal"; description: string;
+}
+
+export interface ScanRow {
+  asset_code: string; verified_by: string; verified_on: string; found: boolean; scan_reference: string; observed_location: string | null;
+  observed_quantity: string | null; discrepancy_type: string | null; discrepancy_note: string | null;
+}
+
+export interface AssetEvent { is_registered_valuer: boolean | null; from_location?: string | null; to_location?: string | null; indicator_id?: number | null;
   id: number;
   asset_id: number;
   event_type: string;
@@ -231,7 +244,7 @@ export interface Finding {
   resolution_note: string | null;
 }
 
-export type LedgerRole = "gross_block" | "accumulated_depreciation" | "depreciation_expense" | "disposal_proceeds" | "cwip";
+export type LedgerRole = "gross_block" | "accumulated_depreciation" | "depreciation_expense" | "disposal_proceeds" | "cwip" | "expense_review";
 
 export interface TbLine {
   account_code: string;
@@ -333,7 +346,8 @@ export interface Programme { id: number; entity_id: number; name: string; cycle_
 export interface VerificationRecord {
   id: number; item_id: number; verified_by: string; verified_on: string; found: boolean; observed_location: string | null;
   observed_quantity: string | null; discrepancy_type: DiscrepancyType | null; discrepancy_note: string | null; evidence: string | null;
-  register_location: string | null; register_quantity: string; correction_reason: string | null;
+  register_location: string | null; register_quantity: string | null; correction_reason: string | null;
+  source?: "manual" | "scan"; scan_reference?: string | null;
 }
 
 export interface Treatment {
@@ -342,7 +356,7 @@ export interface Treatment {
 
 export interface VerificationItem {
   item_id: number; asset_id: number; asset_code: string; description: string; asset_category: string; class_code: string;
-  location: string | null; quantity: string; whole_cost: string; planned_by: string | null;
+  location: string | null; quantity: string | null; whole_cost: string; planned_by: string | null;
   status: "pending" | "overdue" | "verified" | "open_discrepancy" | "dealt_with" | "disposed_unverified";
   late: boolean; records_count: number; record: VerificationRecord | null; treatment: Treatment | null;
 }
@@ -424,12 +438,12 @@ export interface CwipEvent {
 }
 
 export interface BasisRevision {
-  id: number; basis: BasisName; kind: "estimate" | "correction"; effective_from: string | null; previous_method: string;
+  id: number; basis: BasisName; kind: "estimate" | "correction" | "split"; effective_from: string | null; previous_method: string;
   previous_useful_life_years: string | null; previous_residual: string; method: string; useful_life_years: string | null; residual: string; reason: string;
 }
 
 export interface BasisReviewReport {
-  fy_start_year: number; year_start: string; year_end: string; year_has_ended: boolean; due: number; pending: number;
+  basis?: BasisName; fy_start_year: number; year_start: string; year_end: string; year_has_ended: boolean; due: number; pending: number;
   rows: { asset_id: number; asset_code: string; description: string; method: string; useful_life_years: string | null; residual: string;
     changed_in_year: boolean; reviewed_on: string | null; reviewed_by: string | null; note: string | null }[];
 }
@@ -441,6 +455,7 @@ export interface CaroLimb { status: LimbStatus; missing: string[]; review: strin
 export interface CaroBenamiEntry {
   id: number; fy_start_year: number; has_proceedings: boolean; proceedings_details: string | null;
   disclosed_in_financial_statements: boolean | null; representation_reference: string; represented_by: string; represented_on: string;
+  document?: { file_name: string; content_type: string; size_bytes: number; sha256: string } | null;
 }
 
 export interface CaroPack {
@@ -473,7 +488,7 @@ export interface Movement {
 }
 export interface PpeCategoryNote {
   category: AssetCategory3;
-  classes: { asset_class_id: number; class_code: string; class_name: string; current: Movement; previous: Movement }[];
+  classes: { asset_class_id: number; class_code: string; class_name: string; current: Movement; previous: Movement; previous_source?: string | null }[];
   total_current: Movement; total_previous: Movement;
 }
 export interface ScheduleIII {

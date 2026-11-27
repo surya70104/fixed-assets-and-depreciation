@@ -1,11 +1,13 @@
 """Stage 4: the books depreciation API (engine results as served from real assets and events)."""
 from __future__ import annotations
 
+import datetime as dt
 from decimal import Decimal as D
 
 import pytest
 from sqlalchemy import text
 
+from app.models import AssetEvent
 from app.money import round_money
 from tests.conftest import make_user
 from tests.test_stage3 import basis_body, new_asset, w  # noqa: F401  (w is a fixture)
@@ -111,8 +113,11 @@ class TestSingleAsset:
 
     def test_events_the_engine_does_not_model_are_flagged_not_silently_ignored(self, w):
         asset = new_asset(w, bases=[basis_body("15")]).json()
-        # revaluation and impairment are modelled since Stage 10; a transfer still is not
-        w.post(f"/api/assets/{asset['id']}/events", {"event_type": "transfer", "occurred_on": "2026-09-01", "consideration": "0.00"})
+        # Since Stage 16 a transfer needs its new location and changes no figure. One recorded before then, without a
+        # location, is still flagged.
+        w.db.add(AssetEvent(entity_id=w.eid, asset_id=asset["id"], event_type="transfer", occurred_on=dt.date(2026, 9, 1),
+                            amount=D(0), tax_adjustment=D(0), consideration=D(0)))
+        w.db.commit()
         warnings = line_of(w, asset["id"])["warnings"]
         assert any(x.startswith("EVENT_NOT_MODELLED:transfer:") for x in warnings)
 

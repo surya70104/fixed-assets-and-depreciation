@@ -45,7 +45,7 @@ export default function AssetForm({ classes, onChanged, onClose }: { classes: As
   const [description, setDescription] = useState("");
   const [location, setLocation] = useState("");
   const [cost, setCost] = useState("");
-  const [quantity, setQuantity] = useState("1");
+  const [quantity, setQuantity] = useState("");
   const [mode, setMode] = useState<"new" | "cutover">("new");
   const [acquiredOn, setAcquiredOn] = useState("");
   const [putToUseOn, setPutToUseOn] = useState("");
@@ -86,7 +86,7 @@ export default function AssetForm({ classes, onChanged, onClose }: { classes: As
   if (!code.trim()) problems.push("Enter an asset code");
   if (!description.trim()) problems.push("Enter a description");
   if (!isValidAmount(cost)) problems.push("Cost must be an amount with at most two decimals");
-  if (!(Number(quantity) > 0)) problems.push("Quantity must be more than zero");
+  if (quantity.trim() !== "" && !(Number(quantity) > 0)) problems.push("Quantity must be more than zero, or left empty");
   if (!(Number(businessUse) >= 0 && Number(businessUse) <= 100)) problems.push("Business use must be between 0 and 100");
   if (acquiredOn && putToUseOn && putToUseOn < acquiredOn) problems.push("The put-to-use date cannot be before the acquisition date");
   const enabled = BASES.filter((b) => bases[b.key].on);
@@ -136,7 +136,7 @@ export default function AssetForm({ classes, onChanged, onClose }: { classes: As
     try {
       const body: Record<string, unknown> = {
         entity_id: entityId, code: code.trim(), description: description.trim(), asset_class_id: classId, cost: cleanAmount(cost),
-        quantity: quantity.trim(), location: location.trim() || null, shift_type: land ? "single" : shift, is_additional_dep_eligible: !land && additional,
+        quantity: quantity.trim() || null, location: location.trim() || null, shift_type: land ? "single" : shift, is_additional_dep_eligible: !land && additional,
         business_use_pct: businessUse.trim(), acquired_on: acquiredOn || null, put_to_use_on: putToUseOn || null,
         available_for_use_on: availableOn || null,
         bases: enabled.map((b) => {
@@ -242,7 +242,7 @@ export default function AssetForm({ classes, onChanged, onClose }: { classes: As
         <Field label="Cost (INR)" hint="Up to two decimals" error={submitted && !isValidAmount(cost) ? "Enter an amount" : undefined}>
           <input inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="1000000.00" />
         </Field>
-        <Field label="Quantity"><input inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} /></Field>
+        <Field label="Quantity" hint="Leave empty if not known; CARO 3(i)(a) lists it as missing"><input inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} /></Field>
       </div>
       {cls && (
         <p className="hint">

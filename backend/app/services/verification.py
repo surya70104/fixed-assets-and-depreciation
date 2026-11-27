@@ -344,14 +344,20 @@ def record_verification(
     db: Session, user_id: int | None, item: VerificationItem, *, verified_by: str, verified_on: dt.date, found: bool,
     observed_location: str | None = None, observed_quantity: Decimal | None = None, discrepancy_type: str | None = None,
     discrepancy_note: str | None = None, evidence: str | None = None, correction_reason: str | None = None,
+    source: str = "manual", scan_reference: str | None = None,
 ) -> Verification:
     programme = get_programme(db, item.programme_id)
     asset = db.get(Asset, item.asset_id)
     verified_by, note = (verified_by or "").strip(), (discrepancy_note or "").strip() or None
     location = (observed_location or "").strip() or None
     reason = (correction_reason or "").strip() or None
+    scan = (scan_reference or "").strip() or None
     if not verified_by:
         raise ServiceError(422, "Say who verified the asset")
+    if source == "scan" and scan is None:
+        raise ServiceError(422, "A scanned result needs the scan reference (the file, batch or tag it came from)")
+    if source != "scan" and scan is not None:
+        raise ServiceError(422, "A scan reference belongs to a scanned result only")
     if verified_on > dt.date.today():
         raise ServiceError(422, "The verification date cannot be in the future")
     if verified_on < programme.cycle_start:
@@ -374,7 +380,7 @@ def record_verification(
             if location and location.casefold() != (asset.location or "").strip().casefold():
                 raise ServiceError(422, f"It was seen at {location!r} but the register says {asset.location or 'no location'!r}: "
                                         "record this as a discrepancy")
-            if observed_quantity is not None and observed_quantity != asset.quantity:
+            if observed_quantity is not None and asset.quantity is not None and observed_quantity != asset.quantity:
                 raise ServiceError(422, f"The quantity seen ({observed_quantity}) differs from the register ({asset.quantity}): "
                                         "record this as a discrepancy")
     if discrepancy_type is None:
@@ -393,12 +399,75 @@ def record_verification(
         entity_id=item.entity_id, item_id=item.id, verified_by=verified_by, verified_on=verified_on, found=found,
         observed_location=location, observed_quantity=observed_quantity, discrepancy_type=discrepancy_type, discrepancy_note=note,
         evidence=(evidence or "").strip() or None, register_location=asset.location, register_quantity=asset.quantity,
-        correction_reason=reason, created_by=user_id)
+        correction_reason=reason, source=source, scan_reference=scan, created_by=user_id)
     db.add(row)
     db.flush()
     sync_programme(db, programme, user_id)
     db.refresh(row)
     return row
+
+
+@dataclass
+class ScanRow:
+    asset_code: str
+    verified_by: str
+    verified_on: dt.date
+    found: bool
+    scan_reference: str
+    observed_location: str | None = None
+    observed_quantity: Decimal | None = None
+    discrepancy_type: str | None = None
+    discrepancy_note: str | None = None
+
+
+def _facts_of_scan(row: ScanRow, asset: Asset) -> tuple[str | None, str | None]:
+    """Where a scan itself shows a difference from the register, the difference is recorded as a discrepancy. Whether it
+    matters is left undecided: a person judges that."""
+    if row.discrepancy_type is not None:
+        return row.discrepancy_type, row.discrepancy_note
+    ref = row.scan_reference.strip()
+    seen_at = (row.observed_location or "").strip()
+    if not row.found:
+        return "missing", row.discrepancy_note or f"Not found in scan {ref}"
+    if seen_at and seen_at.casefold() != (asset.location or "").strip().casefold():
+        return "location", row.discrepancy_note or f"Scan {ref}: seen at {seen_at}; register shows {asset.location or 'no location'}"
+    if row.observed_quantity is not None and asset.quantity is not None and row.observed_quantity != asset.quantity:
+        return "quantity", row.discrepancy_note or f"Scan {ref}: counted {row.observed_quantity}; register shows {asset.quantity}"
+    return None, None
+
+
+def import_scan_results(db: Session, user_id: int | None, programme: VerificationProgramme, rows: list[ScanRow]) -> list[Verification]:
+    """Record a batch of scanned results. All rows are recorded, or none: every row with a problem is reported together.
+    An asset that already has a record is refused here, so that an import never silently replaces an earlier check."""
+    items = {code: item for item, code in db.execute(
+        select(VerificationItem, Asset.code).join(Asset, Asset.id == VerificationItem.asset_id)
+        .where(VerificationItem.programme_id == programme.id))}
+    recorded: list[Verification] = []
+    problems: list[str] = []
+    for number, row in enumerate(rows, start=1):
+        code = row.asset_code.strip()
+        item = items.get(code)
+        if item is None:
+            problems.append(f"Row {number} ({code}): this asset is not selected in the programme")
+            continue
+        if records_of(db, item.id):
+            problems.append(f"Row {number} ({code}): already has a record. Correct it on its own, with a reason")
+            continue
+        kind, note = _facts_of_scan(row, db.get(Asset, item.asset_id))
+        step = db.begin_nested()
+        try:
+            recorded.append(record_verification(
+                db, user_id, item, verified_by=row.verified_by, verified_on=row.verified_on, found=row.found,
+                observed_location=row.observed_location, observed_quantity=row.observed_quantity, discrepancy_type=kind,
+                discrepancy_note=note, source="scan", scan_reference=row.scan_reference))
+            step.commit()
+        except ServiceError as problem:
+            step.rollback()
+            problems.append(f"Row {number} ({code}): {problem.message}")
+    if problems:
+        shown = "; ".join(problems[:20]) + (f"; and {len(problems) - 20} more" if len(problems) > 20 else "")
+        raise ServiceError(422, f"Nothing was imported. {shown}")
+    return recorded
 
 
 def record_treatment(

@@ -32,7 +32,8 @@ confirm each one.**
 * The profit cap and carry-forward of unabsorbed depreciation (s.33(11)): the depreciation shown is **before** any profit cap.
 * The capital gain itself (s.74) and the balancing allowance for power undertakings (s.33(10)).
 * Rates that depend on the acquisition date (for example motor cars bought 23 Aug 2019 - 31 Mar 2020).
-* `transfer` events: `EVENT_NOT_MODELLED:transfer` warning.
+* Transfers between the company's own locations (Stage 16) do not touch a block. A transfer recorded earlier without a
+  location still raises `EVENT_NOT_MODELLED:transfer`. Splitting an asset into parts adds nothing to a block.
 
 ## Open questions for the CA
 * Convention 2, 4 and 5: the half rate and the year of addition when an asset is bought in one year and first used in the next; and improvements.

@@ -59,7 +59,7 @@ class BasisIn(BaseModel):
     basis: BasisName
     method: Literal["straight_line", "written_down", "not_depreciated"] = Field(
         description="'not_depreciated' is for freehold land classes only: no useful life, residual 0")
-    useful_life_years: Annotated[Decimal, Field(gt=0, le=200)] | None = None
+    useful_life_years: Annotated[Decimal, Field(gt=0, le=200, decimal_places=2)] | None = None
     life_justification: str | None = None
     residual: Amount = Decimal("0")
     residual_justification: str | None = None
@@ -117,7 +117,8 @@ class AssetCreate(BaseModel):
     description: str = Field(min_length=1)
     asset_class_id: int
     cost: Amount = Decimal("0")
-    quantity: Annotated[Decimal, Field(gt=0, le=MAX_QUANTITY)] = Decimal("1")
+    quantity: Annotated[Decimal, Field(gt=0, le=MAX_QUANTITY, decimal_places=3)] | None = Field(
+        default=None, description="Leave empty if not known: it is never assumed, and CARO 3(i)(a) lists it as missing")
     location: str | None = None
     invoice_ref: str | None = None
     acquired_on: InputDate | None = None
@@ -155,7 +156,7 @@ class AssetOut(BaseModel):
     asset_class_id: int
     asset_category: str
     location: str | None
-    quantity: Decimal
+    quantity: Decimal | None
     cost: Decimal
     invoice_ref: str | None
     acquired_on: dt.date | None
@@ -169,6 +170,7 @@ class AssetOut(BaseModel):
     business_use_pct: Decimal
     parent_asset_id: int | None
     is_component: bool
+    split_on: dt.date | None = None  # set on a part split out of an existing asset
     component_state: str
     component_basis: str | None
     created_by: int | None
@@ -176,6 +178,76 @@ class AssetOut(BaseModel):
     version: int
     bases: list[BasisOut] = []
     open_findings: int = 0
+
+
+# ----------------------------------------------------------------------------------------------- particulars, splits
+class ParticularsIn(BaseModel):
+    """Register details that were not recorded. A location already recorded changes only through a transfer."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    quantity: Annotated[Decimal, Field(gt=0, le=MAX_QUANTITY, decimal_places=3)] | None = None
+    location: str | None = Field(default=None, max_length=300)
+
+
+class SplitLifeIn(BaseModel):
+    basis: BasisName
+    useful_life_years: Annotated[Decimal, Field(gt=0, le=200, decimal_places=2)]
+    justification: str | None = None
+
+
+class SplitPartIn(BaseModel):
+    code: str = Field(min_length=1, max_length=60)
+    description: str = Field(min_length=1)
+    cost: Amount = Field(description="This part's share of the asset's register cost")
+    quantity: Annotated[Decimal, Field(gt=0, le=MAX_QUANTITY, decimal_places=3)] | None = None
+    lives: list[SplitLifeIn] = Field(default_factory=list, description="Only where this part's life differs from the asset's")
+
+
+class SplitIn(BaseModel):
+    split_on: InputDate = Field(description="The first day of a financial year. Earlier years are not changed")
+    reason: str = Field(min_length=10, description="Why the asset is split, and how the parts' cost was worked out")
+    parts: list[SplitPartIn] = Field(min_length=1, max_length=50)
+
+
+class SplitRowOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    parent_asset_id: int
+    child_asset_id: int
+    basis: str
+    split_on: dt.date
+    register_cost: Decimal
+    cost: Decimal
+    accumulated: Decimal
+    reason: str
+
+
+class SplitOut(BaseModel):
+    asset: AssetOut
+    parts: list[AssetOut]
+
+
+# ----------------------------------------------------------------------------------------------- indicators -------
+IndicatorCategory = Literal["market_value_decline", "adverse_environment", "interest_rates", "other_external",
+                            "damage_or_obsolescence", "change_in_use", "poor_performance", "other_internal"]
+
+
+class IndicatorIn(BaseModel):
+    identified_on: InputDate
+    category: IndicatorCategory
+    description: str = Field(min_length=10, max_length=4000)
+
+
+class IndicatorOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    asset_id: int
+    identified_on: dt.date
+    category: str
+    source: str = ""  # external | internal
+    description: str
+    created_by: int | None
+    created_at: dt.datetime
 
 
 # ----------------------------------------------------------------------------------------------- events -----------
@@ -193,6 +265,8 @@ class EventCreate(BaseModel):
     valuer_registration: str | None = None
     evidence: str | None = None
     is_registered_valuer: bool | None = Field(default=None, description="revalue only (required there)")
+    to_location: str | None = Field(default=None, max_length=300, description="transfer only (required there): where it moved to")
+    indicator_id: int | None = Field(default=None, description="impair only: the recorded indicator that prompted it")
 
 
 class EventCorrection(BaseModel):
@@ -213,6 +287,8 @@ class EventCorrection(BaseModel):
     valuer_registration: str | None = None
     evidence: str | None = None
     is_registered_valuer: bool | None = None
+    to_location: str | None = Field(default=None, max_length=300)
+    indicator_id: int | None = None
 
 
 class EventOut(BaseModel):
@@ -233,6 +309,9 @@ class EventOut(BaseModel):
     valuer_registration: str | None
     evidence: str | None
     is_registered_valuer: bool | None
+    from_location: str | None = None
+    to_location: str | None = None
+    indicator_id: int | None = None
     supersedes_event_id: int | None
     correction_reason: str | None
     created_by: int | None

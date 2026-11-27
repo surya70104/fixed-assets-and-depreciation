@@ -18,6 +18,8 @@ pack is produced.
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
+import re
 from dataclasses import dataclass, field
 
 from sqlalchemy import select
@@ -26,7 +28,7 @@ from sqlalchemy.orm import Session
 from app import findings
 from app.engines.book_depreciation import fy_bounds
 from app.errors import ServiceError
-from app.models import AssetClass, CaroBenami, Entity, Finding, ReconRun, VerificationProgramme
+from app.models import AssetClass, CaroBenami, CaroDocument, Entity, Finding, ReconRun, VerificationProgramme
 from app.services import components, revaluation, titles, verification
 from app.services.assets import get_entity
 from app.services.book_depreciation import AssetRow, entity_schedule
@@ -93,6 +95,8 @@ def _particulars_missing(db: Session, row: AssetRow, basis: str, component_open:
     # a component is wherever its asset is, and an intangible is nowhere
     if asset.asset_category != "intangible" and not asset.is_component and not (asset.location or "").strip():
         out.append("where it is (location)")
+    if asset.asset_category != "intangible" and not asset.is_component and asset.quantity is None:
+        out.append("quantity (none recorded)")
     if asset.cost <= 0 and not brought_forward:
         out.append("original cost")
     if asset.acquired_on is None:
@@ -119,6 +123,8 @@ def _proper_records(db: Session, entity_id: int, fy: int, basis: str, start: dt.
         asset = row.asset
         if (asset.acquired_on and asset.acquired_on > end) or (asset.disposed_on and asset.disposed_on < start):
             continue  # not held at any time in the year
+        if asset.split_on and asset.split_on > end:
+            continue  # not yet a separate part
         absent = _particulars_missing(db, row, basis, component_open)
         intangible = asset.asset_category == "intangible"
         if intangible:
@@ -308,7 +314,9 @@ def _benami(db: Session, entity_id: int, fy: int) -> BenamiLimb:
     out = BenamiLimb(latest=rows[-1] if rows else None, history_count=len(rows))
     if out.latest is None:
         out.missing.append("The company's representation on benami proceedings is not recorded for this year.")
-    elif out.latest.has_proceedings:
+    elif out.latest.document is None:
+        out.missing.append("The representation document is not attached.")
+    if out.latest is not None and out.latest.has_proceedings:
         out.review.append("Benami proceedings are initiated or pending against the company.")
         if not out.latest.disclosed_in_financial_statements:
             out.review.append("They are recorded as NOT disclosed in the financial statements.")
@@ -330,10 +338,49 @@ def sync_benami(db: Session, entity_id: int, fy: int, user_id: int | None = None
         findings.resolve_finding(db, **common)
 
 
+MAX_DOCUMENT_BYTES = 5 * 1024 * 1024
+# the extension, the type it is served as, and how such a file begins
+DOCUMENT_TYPES = {
+    "pdf": ("application/pdf", b"%PDF"),
+    "png": ("image/png", b"\x89PNG\r\n\x1a\n"),
+    "jpg": ("image/jpeg", b"\xff\xd8\xff"),
+    "jpeg": ("image/jpeg", b"\xff\xd8\xff"),
+    "docx": ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", b"PK\x03\x04"),
+}
+
+
+def read_document(file_name: str, content: bytes) -> dict:
+    """Check an uploaded file and describe it. The name is reduced to plain characters; the type comes from the extension,
+    and the first bytes must match it. This is not a virus scan."""
+    base = (file_name or "").replace("\\", "/").rsplit("/", 1)[-1]
+    name = re.sub(r"[^A-Za-z0-9 ._()-]", "_", base).strip(" .")
+    extension = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    if extension not in DOCUMENT_TYPES:
+        raise ServiceError(422, "Attach the representation as a PDF, a PNG or JPEG picture, or a Word (.docx) file")
+    content_type, start = DOCUMENT_TYPES[extension]
+    if not content:
+        raise ServiceError(422, "The attached file is empty")
+    if len(content) > MAX_DOCUMENT_BYTES:
+        raise ServiceError(422, "The attached file is larger than 5 MB")
+    if not content.startswith(start):
+        raise ServiceError(422, f"The attached file is not a real .{extension} file")
+    if len(name) > 200:
+        name = name[: 199 - len(extension)] + "." + extension
+    return {"file_name": name, "content_type": content_type, "size_bytes": len(content),
+            "sha256": hashlib.sha256(content).hexdigest(), "content": content}
+
+
+def get_document(db: Session, benami_id: int) -> CaroDocument:
+    row = db.scalars(select(CaroDocument).where(CaroDocument.benami_id == benami_id)).first()
+    if row is None:
+        raise ServiceError(404, "No document is attached to that representation")
+    return row
+
+
 def record_benami(
     db: Session, user_id: int | None, *, entity_id: int, fy_start_year: int, has_proceedings: bool,
     proceedings_details: str | None, disclosed_in_financial_statements: bool | None, representation_reference: str,
-    represented_by: str, represented_on: dt.date,
+    represented_by: str, represented_on: dt.date, document: tuple[str, bytes] | None = None,
 ) -> CaroBenami:
     entity = get_entity(db, entity_id)
     start, _end = fy_bounds(fy_start_year, entity.financial_year_start_month)
@@ -352,12 +399,17 @@ def record_benami(
             raise ServiceError(422, "Say whether the proceedings are disclosed in the financial statements")
     else:
         details = disclosed_in_financial_statements = None
+    attached = read_document(*document) if document is not None else None  # refused before anything is saved
     row = CaroBenami(
         entity_id=entity_id, fy_start_year=fy_start_year, has_proceedings=has_proceedings, proceedings_details=details,
         disclosed_in_financial_statements=disclosed_in_financial_statements, representation_reference=reference,
         represented_by=who, represented_on=represented_on, created_by=user_id)
     db.add(row)
     db.flush()
+    if attached is not None:
+        db.add(CaroDocument(entity_id=entity_id, benami_id=row.id, created_by=user_id, **attached))
+        db.flush()
+        db.expire(row, ["document"])
     sync_benami(db, entity_id, fy_start_year, user_id)
     return row
 

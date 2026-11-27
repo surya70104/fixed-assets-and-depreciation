@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import datetime as dt
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
+from app.schemas_assets import Amount, SignedAmount
 from app.schemas_caro import ReconciliationFactOut
 from app.schemas_cwip import CwipReportOut
 from app.schemas_depreciation import Money2
@@ -38,6 +40,7 @@ class ClassMovementOut(FromObjects):
     class_name: str
     current: MovementOut
     previous: MovementOut
+    previous_source: str | None = None
 
 
 class CategoryNoteOut(FromObjects):
@@ -61,6 +64,8 @@ class PpeNoteOut(FromObjects):
     categories: list[CategoryNoteOut]
     left_out: list[LeftOutOut]
     problems: list[str]
+    typed_in: list[str] = []
+    typed_ignored: list[str] = []
 
 
 class TitleDisclosureOut(BaseModel):
@@ -89,3 +94,46 @@ class ScheduleIiiOut(BaseModel):
     cwip_previous: CwipReportOut
     title_deeds: TitleDisclosureOut
     reconciliation: ReconciliationFactOut | None
+
+
+class ComparativeIn(BaseModel):
+    """One class's movement for an earlier year, copied from the signed accounts."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    entity_id: int
+    fy_start_year: int = Field(ge=1990, le=2200, description="The year the figures are FOR (the comparative year)")
+    basis: Literal["schedule_ii", "ind_as"]
+    asset_class_id: int
+    gross_opening: Amount
+    additions: Amount
+    gross_revaluation: SignedAmount
+    gross_disposals: Amount
+    gross_closing: Amount
+    accumulated_opening: Amount
+    charge: Amount
+    impairment: Amount
+    accumulated_disposals: Amount
+    accumulated_revaluation: Amount
+    accumulated_closing: Amount
+    source_reference: str = Field(min_length=10, max_length=2000)
+
+
+class ComparativeOut(FromObjects):
+    id: int
+    fy_start_year: int
+    basis: str
+    asset_class_id: int
+    gross_opening: Money2
+    additions: Money2
+    gross_revaluation: Money2
+    gross_disposals: Money2
+    gross_closing: Money2
+    accumulated_opening: Money2
+    charge: Money2
+    impairment: Money2
+    accumulated_disposals: Money2
+    accumulated_revaluation: Money2
+    accumulated_closing: Money2
+    source_reference: str
+    created_at: dt.datetime

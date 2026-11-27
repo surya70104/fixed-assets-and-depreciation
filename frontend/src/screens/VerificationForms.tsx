@@ -155,18 +155,21 @@ export function RecordResult({ item, onDone }: { item: VerificationItem; onDone:
   const [type, setType] = useState<DiscrepancyType | "">("");
   const [note, setNote] = useState("");
   const [evidence, setEvidence] = useState("");
+  const [source, setSource] = useState<"manual" | "scan">("manual");
+  const [scanReference, setScanReference] = useState("");
   const [reason, setReason] = useState("");
   const { busy, error, save } = useSave(onDone);
 
   // What differs from the register must be recorded as a discrepancy (the backend enforces the same).
   const locationDiffers = found && location.trim() !== "" && location.trim().toLowerCase() !== (item.location ?? "").trim().toLowerCase();
   const quantityValid = quantity === "" || /^\d+(\.\d{1,3})?$/.test(quantity);
-  const quantityDiffers = found && quantity !== "" && quantityValid && Number(quantity) !== Number(item.quantity); // a count, not money
+  const quantityDiffers = found && quantity !== "" && quantityValid && item.quantity !== null && Number(quantity) !== Number(item.quantity); // a count, not money
   const needsType = locationDiffers || quantityDiffers;
   const isDiscrepancy = !found || type !== "";
   const problems: string[] = [];
   if (!who.trim()) problems.push("Say who checked the asset");
   if (!on) problems.push("Choose the date it was checked");
+  if (source === "scan" && !scanReference.trim()) problems.push("Give the scan reference");
   if (!quantityValid) problems.push("Quantity seen must be a number");
   if (needsType && type === "") problems.push("What was seen differs from the register: choose the kind of discrepancy");
   if (isDiscrepancy && note.trim().length < 10) problems.push("Describe the discrepancy (at least 10 characters)");
@@ -180,12 +183,22 @@ export function RecordResult({ item, onDone }: { item: VerificationItem; onDone:
       observed_location: found ? location.trim() || null : null, observed_quantity: found ? quantity || null : null,
       discrepancy_type: found ? type || null : "missing", discrepancy_note: isDiscrepancy ? note.trim() : null,
       evidence: evidence.trim() || null, correction_reason: correcting ? reason.trim() : null,
+      source, scan_reference: source === "scan" ? scanReference.trim() : null,
     }));
   }
 
   return (
     <form onSubmit={submit} className="stack" aria-label="Record verification">
-      <p><strong>{item.asset_code}</strong> {item.description}. The register says: location <strong>{item.location ?? "none"}</strong>, quantity <strong>{Number(item.quantity)}</strong>.</p>
+      <p><strong>{item.asset_code}</strong> {item.description}. The register says: location <strong>{item.location ?? "none"}</strong>, quantity <strong>{item.quantity === null ? "not recorded" : Number(item.quantity)}</strong>.</p>
+      <div className="grid2">
+        <Field label="How was it checked?">
+          <select value={source} onChange={(e) => setSource(e.target.value as "manual" | "scan")} aria-label="How it was checked">
+            <option value="manual">Seen and typed in</option>
+            <option value="scan">Scanned</option>
+          </select>
+        </Field>
+        {source === "scan" && <Field label="Scan reference" hint="The file, batch or tag it came from"><input value={scanReference} onChange={(e) => setScanReference(e.target.value)} aria-label="Scan reference" /></Field>}
+      </div>
       <div className="grid2">
         <Field label="Checked by" hint="The person who physically saw it"><input value={who} onChange={(e) => setWho(e.target.value)} aria-label="Checked by" /></Field>
         <Field label="Checked on"><input type="date" value={on} max={todayIso()} onChange={(e) => setOn(e.target.value)} aria-label="Checked on" /></Field>
@@ -285,6 +298,7 @@ export function ItemHistory({ itemId }: { itemId: number }) {
           {r.discrepancy_type && <> · {humanise(r.discrepancy_type)}: {r.discrepancy_note}</>}
           {r.correction_reason && <div className="small muted">Correction: {r.correction_reason}</div>}
           {r.evidence && <div className="small muted">Evidence: {r.evidence}</div>}
+          {r.scan_reference && <div className="small muted">Scanned: {r.scan_reference}</div>}
           {treatments.map((t) => (
             <div key={t.id} className="small">{fmtDate(t.treated_on)}: {humanise(t.status)}, {humanise(t.materiality)}{t.books_adjusted ? ", books adjusted" : ""} — {t.action_note}</div>
           ))}

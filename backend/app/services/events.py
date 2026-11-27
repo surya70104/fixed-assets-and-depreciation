@@ -20,7 +20,8 @@ from sqlalchemy.orm import Session
 
 from app import findings
 from app.errors import ServiceError
-from app.models import Asset, AssetBasis, AssetEvent
+from app.models import Asset, AssetBasis, AssetEvent, ImpairmentIndicator
+from app.services import splits
 
 SINGLE_USE_TYPES = ("acquire", "commission", "dispose")  # at most one effective event of each type per asset
 
@@ -42,6 +43,8 @@ class EventData:
     valuer_registration: str | None = None
     evidence: str | None = None
     is_registered_valuer: bool | None = None
+    to_location: str | None = None  # transfer: where the asset moved to
+    indicator_id: int | None = None  # impair: the recorded indicator that prompted it
 
 
 def effective_events(db: Session, asset_id: int) -> list[AssetEvent]:
@@ -118,6 +121,16 @@ def _validate_shape(data: EventData) -> None:
             raise ServiceError(422, "Say whether the revaluation is based on a registered valuer's valuation (CARO 3(i)(d))")
         if data.is_registered_valuer and not ((data.valuer or "").strip() and (data.valuer_registration or "").strip()):
             raise ServiceError(422, "For a registered valuer, give the valuer's name and registration number")
+    if data.to_location is not None and data.event_type != "transfer":
+        raise ServiceError(422, "to_location is used only on a transfer event")
+    if data.indicator_id is not None and data.event_type != "impair":
+        raise ServiceError(422, "indicator_id is used only on an impair event")
+    if data.event_type == "transfer":
+        if not (data.to_location or "").strip():
+            raise ServiceError(422, "A transfer needs the location the asset moved to")
+        if data.amount != 0 or (data.consideration or 0) != 0 or data.tax_adjustment != 0:
+            raise ServiceError(422, "A transfer here is a move between the company's own locations: it has no amount or "
+                                    "consideration. A sale is a 'dispose' event")
     if data.event_type == "impair":
         if data.amount <= 0:
             raise ServiceError(422, "An impairment needs the amount of the loss (above zero)")
@@ -127,9 +140,31 @@ def _validate_shape(data: EventData) -> None:
         raise ServiceError(422, "A tax cost adjustment needs a reason (e.g. GST input credit claimed)")
 
 
+def _moves(events: list) -> list:
+    """Transfers that say where the asset went, in the order they happened."""
+    return sorted((e for e in events if e.event_type == "transfer" and e.to_location), key=lambda e: (e.occurred_on, e.id or 0))
+
+
+def _check_indicator(db: Session, asset: Asset, indicator_id: int | None, occurred_on: dt.date) -> None:
+    if indicator_id is None:
+        return
+    indicator = db.get(ImpairmentIndicator, indicator_id)
+    if indicator is None or indicator.asset_id != asset.id:
+        raise ServiceError(422, "That impairment indicator was not recorded for this asset")
+    if indicator.identified_on > occurred_on:
+        raise ServiceError(422, f"The indicator was identified on {indicator.identified_on}, after the impairment date")
+
+
 def _apply_to_asset(db: Session, asset: Asset, events: list[AssetEvent], user_id: int | None) -> None:
     derived = derive_dates(events)
     _check_date_order(asset, derived)
+    if derived["cost"] is not None:  # parts split out later took their share of the cost with them
+        derived["cost"] = derived["cost"] - splits.register_cost_taken_from(db, asset.id)
+    moves = _moves(events)
+    if moves:  # the register shows where the latest move put it; its parts go with it
+        for row in [asset, *db.scalars(select(Asset).where(Asset.parent_asset_id == asset.id, Asset.is_component.is_(True),
+                                                           Asset.disposed_on.is_(None)))]:
+            row.location = moves[-1].to_location
     for field, value in derived.items():
         if value is not None and getattr(asset, field) != value:
             setattr(asset, field, value)
@@ -189,6 +224,24 @@ def post_event(db: Session, user_id: int | None, asset: Asset, data: EventData) 
     disposal = _first(effective, "dispose")
     if disposal and data.event_type != "dispose" and data.occurred_on > disposal.occurred_on:
         raise ServiceError(422, f"The asset was disposed of on {disposal.occurred_on}; no later events can be recorded")
+    splits.guard_event(db, asset, data.event_type, data.occurred_on)
+    _check_indicator(db, asset, data.indicator_id, data.occurred_on)
+    from_location = to_location = None
+    if data.event_type == "transfer":
+        to_location = data.to_location.strip()
+        if asset.is_component:
+            raise ServiceError(422, f"{asset.code} is part of another asset: transfer the whole asset and its parts move with it")
+        if data.occurred_on > dt.date.today():
+            raise ServiceError(422, "A transfer cannot be dated in the future: the register shows where the asset is")
+        if asset.acquired_on and data.occurred_on < asset.acquired_on:
+            raise ServiceError(422, f"{asset.code} was only acquired on {asset.acquired_on}")
+        moves = _moves(effective)
+        if moves and data.occurred_on < moves[-1].occurred_on:
+            raise ServiceError(422, f"A later transfer, on {moves[-1].occurred_on}, is already recorded. Enter transfers in the "
+                                    "order they happened, or correct that one")
+        from_location = asset.location
+        if to_location.casefold() == (from_location or "").strip().casefold():
+            raise ServiceError(422, f"The register already shows {asset.code} at {from_location}")
 
     candidate = AssetEvent(
         entity_id=asset.entity_id, asset_id=asset.id, event_type=data.event_type, basis=data.basis,
@@ -196,7 +249,8 @@ def post_event(db: Session, user_id: int | None, asset: Asset, data: EventData) 
         accumulated_depreciation=data.accumulated_depreciation, tax_adjustment=data.tax_adjustment,
         tax_adjustment_reason=data.tax_adjustment_reason, consideration=data.consideration, valuer=data.valuer,
         valuer_registration=data.valuer_registration, evidence=data.evidence, created_by=user_id,
-        is_registered_valuer=data.is_registered_valuer,
+        is_registered_valuer=data.is_registered_valuer, from_location=from_location, to_location=to_location,
+        indicator_id=data.indicator_id,
     )
     _check_date_order(asset, derive_dates(effective + [candidate]))
     _insert(db, candidate)
@@ -218,7 +272,8 @@ def correct_event(
         raise ServiceError(409, "That event has already been corrected; correct the latest version instead")
 
     allowed = {"occurred_on", "available_for_use_on", "amount", "accumulated_depreciation", "tax_adjustment",
-               "tax_adjustment_reason", "consideration", "valuer", "valuer_registration", "evidence", "is_registered_valuer"}
+               "tax_adjustment_reason", "consideration", "valuer", "valuer_registration", "evidence", "is_registered_valuer",
+               "to_location", "indicator_id"}
     unknown = set(changes) - allowed
     if unknown:
         raise ServiceError(422, f"These fields cannot be corrected: {sorted(unknown)}")
@@ -228,17 +283,27 @@ def correct_event(
         "accumulated_depreciation": old.accumulated_depreciation, "tax_adjustment": old.tax_adjustment,
         "tax_adjustment_reason": old.tax_adjustment_reason, "consideration": old.consideration, "valuer": old.valuer,
         "valuer_registration": old.valuer_registration, "evidence": old.evidence,
-        "is_registered_valuer": old.is_registered_valuer, **changes,
+        "is_registered_valuer": old.is_registered_valuer, "to_location": old.to_location, "indicator_id": old.indicator_id,
+        **changes,
     }
     _validate_shape(EventData(event_type=old.event_type, basis=old.basis, **merged))
 
     disposal = _first([e for e in effective if e.id != old.id], "dispose")
     if disposal and old.event_type != "dispose" and merged["occurred_on"] > disposal.occurred_on:
         raise ServiceError(422, f"The asset was disposed of on {disposal.occurred_on}; no later events can be recorded")
+    splits.guard_event(db, asset, old.event_type, old.occurred_on, merged["occurred_on"])
+    _check_indicator(db, asset, merged["indicator_id"], merged["occurred_on"])
+    if old.event_type == "transfer":
+        moves = _moves(effective)
+        if moves and moves[-1].id != old.id:
+            raise ServiceError(409, "Only the latest transfer can be corrected: record a further transfer to move the asset again")
+        if merged["occurred_on"] > dt.date.today() or (len(moves) > 1 and merged["occurred_on"] < moves[-2].occurred_on):
+            raise ServiceError(422, "The corrected date must be after the transfer before it and not in the future")
+        merged["to_location"] = merged["to_location"].strip()
 
     candidate = AssetEvent(
         entity_id=asset.entity_id, asset_id=asset.id, event_type=old.event_type, basis=old.basis,
-        supersedes_event_id=old.id, correction_reason=reason.strip(), created_by=user_id, **merged,
+        supersedes_event_id=old.id, correction_reason=reason.strip(), created_by=user_id, from_location=old.from_location, **merged,
     )
     _check_date_order(asset, derive_dates([e for e in effective if e.id != old.id] + [candidate]))
     _insert(db, candidate)

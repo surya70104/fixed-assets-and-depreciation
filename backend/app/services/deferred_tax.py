@@ -236,6 +236,8 @@ def build(db: Session, entity_id: int, fy_start_year: int, basis: str) -> Bridge
         asset, cls = row.asset, classes[row.asset.asset_class_id]
         if (asset.acquired_on and asset.acquired_on > end) or (asset.disposed_on and asset.disposed_on < start):
             continue  # not held at any time in the year
+        if asset.split_on and asset.split_on > end:
+            continue  # not yet a separate part
         result = next((r for r in row.results if r.basis == basis), None)
         reason = why_left_out(row, result, basis, end)
         code = asset.block_class_code

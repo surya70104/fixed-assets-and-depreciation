@@ -5,6 +5,7 @@ import { fmtDate, humanise } from "../format";
 import { useAsync } from "../hooks";
 import { useSession } from "../session";
 import type { Programme, VerificationItem, VerificationReport } from "../types";
+import ScanImport from "./ScanImport";
 import { AddAssets, ItemHistory, ProgrammeForm, RecordResult, TreatmentForm } from "./VerificationForms";
 
 export const STATUS_LABEL: Record<VerificationItem["status"], { text: string; tone: Tone }> = {
@@ -16,7 +17,7 @@ export const STATUS_LABEL: Record<VerificationItem["status"], { text: string; to
   disposed_unverified: { text: "Disposed before being checked", tone: "muted" },
 };
 
-type DrawerState = null | { kind: "programme" } | { kind: "assets" } | { kind: "record" | "treat" | "history"; itemId: number };
+type DrawerState = null | { kind: "programme" } | { kind: "assets" } | { kind: "scans" } | { kind: "record" | "treat" | "history"; itemId: number };
 
 const pct = (value: string | null) => (value === null ? "–" : `${Number(value)}%`);
 
@@ -64,6 +65,7 @@ export default function VerificationScreen() {
           )}
           {data && <button type="button" onClick={() => act(() => api.recheckProgramme(data.programme.id), report.reload)}>Re-check findings</button>}
           {data && <button type="button" onClick={() => setDrawer({ kind: "assets" })}>+ Select assets</button>}
+          {data && data.items.length > 0 && <button type="button" onClick={() => setDrawer({ kind: "scans" })}>Import scans</button>}
           <button type="button" className="primary" onClick={() => setDrawer({ kind: "programme" })} disabled={!entityId}>+ New programme</button>
         </div>
       </div>
@@ -112,6 +114,9 @@ export default function VerificationScreen() {
       {drawer?.kind === "assets" && data && (
         <Drawer title="Select assets" onClose={close} wide><AddAssets programme={data.programme} candidates={data.not_selected} onDone={saved} /></Drawer>
       )}
+      {drawer?.kind === "scans" && data && (
+        <Drawer title="Import scanned results" onClose={() => { close(); report.reload(); }} wide><ScanImport programme={data.programme} onDone={saved} /></Drawer>
+      )}
       {drawer?.kind === "record" && drawerItem && (
         <Drawer title="Record verification" onClose={close}><RecordResult item={drawerItem} onDone={saved} /></Drawer>
       )}
@@ -150,7 +155,7 @@ function Summary({ report: r }: { report: VerificationReport }) {
             <div><dt>Materiality not decided</dt><dd>{f.materiality_not_decided}</dd></div>
             <div><dt>Books adjusted</dt><dd>{f.books_adjusted}</dd></div>
           </dl>
-          <p className="hint">These are facts from the records, for property, plant and equipment only. Whether the interval is reasonable and what the report says are for the auditor. The CARO pack itself comes in a later stage.</p>
+          <p className="hint">These are facts from the records, for property, plant and equipment only. Whether the interval is reasonable and what the report says are for the auditor. The CARO pack on the Outputs screen gathers them.</p>
         </Section>
       </div>
     </>

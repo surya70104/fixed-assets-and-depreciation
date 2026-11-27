@@ -91,6 +91,13 @@ class RevaluationLimbOut(LimbOut):
     report: RevaluationReportOut
 
 
+class BenamiDocumentOut(FromObjects):
+    file_name: str
+    content_type: str
+    size_bytes: int
+    sha256: str
+
+
 class BenamiOut(FromObjects):
     id: int
     fy_start_year: int
@@ -101,6 +108,7 @@ class BenamiOut(FromObjects):
     represented_by: str
     represented_on: dt.date
     created_at: dt.datetime
+    document: BenamiDocumentOut | None = None
 
 
 class BenamiLimbOut(LimbOut):
@@ -131,6 +139,11 @@ class CaroStatusIn(BaseModel):
     caro_basis: str | None = Field(default=None, description="Why CARO does or does not apply")
 
 
+class BenamiDocumentIn(BaseModel):
+    file_name: str = Field(min_length=1, max_length=300)
+    content_base64: str = Field(min_length=1, max_length=7_000_000, description="The file, base64 encoded; at most 5 MB")
+
+
 class BenamiIn(BaseModel):
     entity_id: int
     fy_start_year: int = Field(ge=1990, le=2200)
@@ -140,3 +153,5 @@ class BenamiIn(BaseModel):
     representation_reference: str = Field(description="Which representation letter or document says so")
     represented_by: str
     represented_on: InputDate
+    document: BenamiDocumentIn | None = None
+

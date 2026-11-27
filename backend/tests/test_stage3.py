@@ -40,7 +40,7 @@ def w(client, db, preparer):
 
 def new_asset(w, code="PM-001", **over):
     body = {"entity_id": w.eid, "code": code, "description": "CNC lathe", "asset_class_id": w.pm, "cost": "1000000.00",
-            "acquired_on": "2026-04-20", "put_to_use_on": "2026-05-10"} | over
+            "acquired_on": "2026-04-20", "put_to_use_on": "2026-05-10", "quantity": "1"} | over
     return w.post("/api/assets", body)
 
 
@@ -294,7 +294,7 @@ class TestEvents:
             {"event_type": "revalue", "occurred_on": "2026-09-01", "amount": "1200000.00", "valuer": "V. Kumar",
              "valuer_registration": "IBBI/RV/01/2019/1234", "is_registered_valuer": True},
             {"event_type": "impair", "occurred_on": "2026-10-01", "amount": "20000.00", "evidence": "Fire damage report 12/2026"},
-            {"event_type": "transfer", "occurred_on": "2026-11-01", "consideration": "0.00"},
+            {"event_type": "transfer", "occurred_on": "2026-11-01", "to_location": "Plant 2"},
             {"event_type": "dispose", "occurred_on": "2026-12-01", "consideration": "300000.00"},
         ]
         for body in cases:

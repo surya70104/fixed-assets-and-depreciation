@@ -10,6 +10,7 @@ import type {
   CaroBenamiEntry, CaroPack, CaroStatus,
   ScheduleIII,
   DeferredTaxBridge, DeferredTaxRate,
+  ImpairmentIndicator, ScanRow,
 } from "./types";
 
 export class ApiError extends Error {
@@ -69,6 +70,18 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return payload as T;
 }
 
+/** A file from the backend. A plain link would not carry the user header, so the file is fetched and handed over. */
+async function download(path: string): Promise<Blob> {
+  let response: Response;
+  try {
+    response = await fetch(path, { headers: { "X-User-Id": String(DEFAULT_USER_ID) } });
+  } catch {
+    throw new ApiError(0, "Cannot reach the backend. Is it running on port 8000?");
+  }
+  if (!response.ok) throw new ApiError(response.status, describeError(await response.json().catch(() => null), response.status));
+  return response.blob();
+}
+
 const get = <T>(path: string, params?: Record<string, string | number | boolean | undefined | null>) => request<T>("GET", path + qs(params));
 
 export const api = {
@@ -86,6 +99,16 @@ export const api = {
   registerAsset: (body: Record<string, unknown>) => request<Asset>("POST", "/api/assets", body),
   putBasis: (assetId: number, basis: BasisName, body: Record<string, unknown>) =>
     request<Basis>("PUT", `/api/assets/${assetId}/bases/${basis}`, body),
+  setParticulars: (assetId: number, body: { quantity: string | null; location: string | null }) =>
+    request<Asset>("PATCH", `/api/assets/${assetId}/particulars`, body),
+  splitAsset: (assetId: number, body: Record<string, unknown>) => request<{ asset: Asset; parts: Asset[] }>("POST", `/api/assets/${assetId}/split`, body),
+  indicators: (assetId: number) => get<ImpairmentIndicator[]>(`/api/assets/${assetId}/impairment-indicators`),
+  recordIndicator: (assetId: number, body: Record<string, unknown>) =>
+    request<ImpairmentIndicator>("POST", `/api/assets/${assetId}/impairment-indicators`, body),
+  importScans: (programmeId: number, rows: ScanRow[]) =>
+    request<{ recorded: number; discrepancies: number }>("POST", `/api/verification/programmes/${programmeId}/scan-results`, { rows }),
+  recordComparative: (body: Record<string, unknown>) => request<unknown>("POST", "/api/comparatives", body),
+  benamiDocument: (benamiId: number) => download(`/api/caro-benami/${benamiId}/document`),
   events: (assetId: number) => get<AssetEvent[]>(`/api/assets/${assetId}/events`),
   postEvent: (assetId: number, body: Record<string, unknown>) => request<AssetEvent>("POST", `/api/assets/${assetId}/events`, body),
   correctEvent: (eventId: number, body: Record<string, unknown>) => request<AssetEvent>("POST", `/api/events/${eventId}/correct`, body),

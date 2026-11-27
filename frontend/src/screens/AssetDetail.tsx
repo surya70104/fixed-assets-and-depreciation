@@ -1,11 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { api } from "../api";
 import { Badge, Banner, ErrorBanner, Field, Loading, Money, Section } from "../components/ui";
-import { CATEGORY_LABEL, COMPONENT_LABEL, fmtDate, humanise } from "../format";
+import { CATEGORY_LABEL, COMPONENT_LABEL, fmtDate, humanise, INDICATOR_LABEL } from "../format";
 import { useAsync } from "../hooks";
 import { cleanAmount, isValidAmount } from "../money";
 import { useSession } from "../session";
-import type { Asset, AssetEvent } from "../types";
+import type { Asset, AssetEvent, ImpairmentIndicator } from "../types";
+import { IndicatorPanel, ParticularsForm, SplitPanel } from "./AssetExtras";
 import BasisRow from "./BasisRow";
 import ComponentPanel from "./ComponentPanel";
 import TitleDeedPanel from "./TitleDeedPanel";
@@ -16,7 +17,7 @@ const EVENT_TYPES = [
   { value: "dispose", label: "Disposal / sale" },
   { value: "revalue", label: "Revaluation" },
   { value: "impair", label: "Impairment" },
-  { value: "transfer", label: "Transfer" },
+  { value: "transfer", label: "Transfer to another location" },
   { value: "acquire", label: "Acquisition" },
   { value: "commission", label: "Put to use (commission)" },
   { value: "opening_balance", label: "Opening balance (cut-over)" },
@@ -36,6 +37,7 @@ export default function AssetDetail({ assetId, onChanged }: { assetId: number; o
   const open = useAsync(() => (entityId ? api.findings(entityId, { status: "open" }) : Promise.resolve([])), [entityId, assetId]);
   const classes = useAsync(() => (entityId ? api.classes(entityId) : Promise.resolve([])), [entityId]);
   const revisions = useAsync(() => api.basisRevisions(assetId), [assetId]);
+  const indicators = useAsync(() => api.indicators(assetId), [assetId]);
   const [recording, setRecording] = useState(false);
   const [revision, setRevision] = useState(0); // an event can change the component answer without changing the asset row
   const [correcting, setCorrecting] = useState<AssetEvent | null>(null);
@@ -47,6 +49,7 @@ export default function AssetDetail({ assetId, onChanged }: { assetId: number; o
     events.reload();
     open.reload();
     revisions.reload();
+    indicators.reload();
     onChanged();
   }
 
@@ -76,6 +79,9 @@ export default function AssetDetail({ assetId, onChanged }: { assetId: number; o
       <dl className="facts">
         <div><dt>{a.component_state === "componentised" ? "Cost of the main part" : "Cost"}</dt><dd><Money value={a.cost} /></dd></div>
         <div><dt>Tax block class</dt><dd>{a.block_class_code ?? "–"} <span className="hint">(a link only: the asset holds no tax value)</span></dd></div>
+        <div><dt>Location</dt><dd>{a.location ?? "not recorded"}</dd></div>
+        <div><dt>Quantity</dt><dd>{a.quantity === null ? "not recorded" : Number(a.quantity)}</dd></div>
+        {a.split_on && <div><dt>Split out of another asset on</dt><dd>{fmtDate(a.split_on)}</dd></div>}
         <div><dt>Shift</dt><dd>{a.shift_type}</dd></div>
         <div><dt>Additional depreciation</dt><dd>{a.is_additional_dep_eligible ? "Eligible" : "Not eligible"}</dd></div>
         {DATE_FIELDS.map((d) => <div key={d.key}><dt>{d.label}</dt><dd>{fmtDate(a[d.key] as string | null)}</dd></div>)}
@@ -91,9 +97,15 @@ export default function AssetDetail({ assetId, onChanged }: { assetId: number; o
         </Section>
       )}
 
+      <ParticularsForm asset={a} onSaved={refresh} />
+
       {!land && <ComponentPanel key={revision} asset={a} onChanged={refresh} />}
 
+      {!land && !a.is_component && !a.disposed_on && a.bases.length > 0 && <SplitPanel asset={a} onSaved={refresh} />}
+
       {!a.is_component && classes.data?.find((c) => c.id === a.asset_class_id)?.is_immovable && <TitleDeedPanel asset={a} onChanged={refresh} />}
+
+      {!land && <IndicatorPanel assetId={a.id} indicators={indicators.data ?? undefined} error={indicators.error} onSaved={indicators.reload} />}
 
       <Section title="Books bases">
         {a.bases.length === 0 ? <p className="muted">No basis recorded.</p> : a.bases.map((b) => <BasisRow key={b.id} asset={a} basis={b} revisions={(revisions.data ?? []).filter((r) => r.basis === b.basis)} onSaved={refresh} />)}
@@ -121,7 +133,7 @@ export default function AssetDetail({ assetId, onChanged }: { assetId: number; o
         actions={!recording && <button type="button" onClick={() => setRecording(true)}>Record event</button>}
       >
         <p className="hint">Events are never edited or deleted. A mistake is fixed by a correction, which supersedes the old event and keeps it in the history.</p>
-        {recording && <RecordEvent assetId={a.id} onDone={() => { setRecording(false); refresh(); }} onCancel={() => setRecording(false)} />}
+        {recording && <RecordEvent assetId={a.id} location={a.location} indicators={indicators.data ?? []} onDone={() => { setRecording(false); refresh(); }} onCancel={() => setRecording(false)} />}
         {correcting && <CorrectEvent event={correcting} onCancel={() => setCorrecting(null)} onDone={(reason) => afterCorrection(a, reason)} />}
         {events.error && <ErrorBanner error={events.error} />}
         {events.loading && !events.data ? <Loading what="Loading events" /> : (
@@ -138,7 +150,10 @@ export default function AssetDetail({ assetId, onChanged }: { assetId: number; o
                     <td className="r"><Money value={e.amount} /></td>
                     <td className="r"><Money value={e.consideration} /></td>
                     <td>{e.is_effective ? <Badge tone="ok">Effective</Badge> : <Badge tone="muted" title="Replaced by a correction">Superseded by #{e.superseded_by_event_id}</Badge>}</td>
-                    <td className="small">{e.supersedes_event_id ? `Corrects #${e.supersedes_event_id}: ${e.correction_reason ?? ""}` : e.tax_adjustment_reason ?? ""}</td>
+                    <td className="small">
+                      {e.to_location && <div>{e.from_location || "No location"} {"→"} {e.to_location}</div>}
+                      {e.supersedes_event_id ? `Corrects #${e.supersedes_event_id}: ${e.correction_reason ?? ""}` : e.tax_adjustment_reason ?? ""}
+                    </td>
                     <td>{e.is_effective && <button type="button" className="link" onClick={() => setCorrecting(e)} aria-label={`Correct event ${e.id}`}>Correct</button>}</td>
                   </tr>
                 ))}
@@ -152,8 +167,12 @@ export default function AssetDetail({ assetId, onChanged }: { assetId: number; o
 }
 
 // ------------------------------------------------------------------------------------------------ record -----------
-function RecordEvent({ assetId, onDone, onCancel }: { assetId: number; onDone: () => void; onCancel: () => void }) {
+function RecordEvent({ assetId, location, indicators, onDone, onCancel }: {
+  assetId: number; location: string | null; indicators: ImpairmentIndicator[]; onDone: () => void; onCancel: () => void;
+}) {
   const [type, setType] = useState("improve");
+  const [toLocation, setToLocation] = useState("");
+  const [indicator, setIndicator] = useState("");
   const [date, setDate] = useState("");
   const [amount, setAmount] = useState("");
   const [consideration, setConsideration] = useState("");
@@ -169,7 +188,7 @@ function RecordEvent({ assetId, onDone, onCancel }: { assetId: number; onDone: (
   const [busy, setBusy] = useState(false);
 
   const usesAmount = ["improve", "revalue", "impair", "acquire", "opening_balance"].includes(type);
-  const usesConsideration = ["dispose", "transfer"].includes(type);
+  const usesConsideration = type === "dispose";
   const usesTax = ["improve", "acquire"].includes(type);
   const problems: string[] = [];
   if (!date) problems.push("Choose the date it happened");
@@ -180,6 +199,7 @@ function RecordEvent({ assetId, onDone, onCancel }: { assetId: number; onDone: (
   if (usesTax && taxAdj && !isValidAmount(taxAdj, { allowNegative: true })) problems.push("Tax adjustment must be an amount");
   if (usesTax && taxAdj && !taxReason.trim()) problems.push("A tax cost adjustment needs a reason (e.g. GST input credit claimed)");
 
+  if (type === "transfer" && !toLocation.trim()) problems.push("Say where the asset moved to");
   if (type === "revalue" && registered === "") problems.push("Say whether a registered valuer was used");
   if (type === "revalue" && registered === "yes" && (!valuer.trim() || !valuerReg.trim())) problems.push("Give the registered valuer's name and registration number");
   if (type === "impair" && evidence.trim().length < 10) problems.push("Describe the impairment indicator or evidence (at least 10 characters)");
@@ -195,7 +215,8 @@ function RecordEvent({ assetId, onDone, onCancel }: { assetId: number; onDone: (
     if (usesTax && taxAdj) { body.tax_adjustment = cleanAmount(taxAdj); body.tax_adjustment_reason = taxReason.trim(); }
     if (type === "opening_balance") { body.basis = basis; body.accumulated_depreciation = cleanAmount(accumulated); }
     if (type === "revalue") { body.is_registered_valuer = registered === "yes"; body.valuer = valuer.trim() || null; body.valuer_registration = valuerReg.trim() || null; }
-    if (type === "impair") body.evidence = evidence.trim();
+    if (type === "impair") { body.evidence = evidence.trim(); if (indicator) body.indicator_id = Number(indicator); }
+    if (type === "transfer") body.to_location = toLocation.trim();
     try {
       await api.postEvent(assetId, body);
       onDone();
@@ -212,6 +233,7 @@ function RecordEvent({ assetId, onDone, onCancel }: { assetId: number; onDone: (
         <Field label="Event"><select value={type} onChange={(e) => setType(e.target.value)} aria-label="Event type">{EVENT_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}</select></Field>
         <Field label="Date"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Event date" /></Field>
         {usesAmount && <Field label={type === "revalue" ? "New (revalued) carrying amount (INR)" : type === "impair" ? "Impairment loss (INR)" : "Amount (INR)"}><input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Event amount" /></Field>}
+        {type === "transfer" && <Field label="Moved to" hint={`The register now shows: ${location ?? "no location"}`}><input value={toLocation} onChange={(e) => setToLocation(e.target.value)} aria-label="Moved to" /></Field>}
         {usesConsideration && <Field label="Consideration received (INR)" hint="Leave empty if none recorded yet"><input inputMode="decimal" value={consideration} onChange={(e) => setConsideration(e.target.value)} aria-label="Consideration" /></Field>}
       </div>
       {type === "opening_balance" && (
@@ -226,12 +248,21 @@ function RecordEvent({ assetId, onDone, onCancel }: { assetId: number; onDone: (
           <Field label="Reason for the adjustment"><input value={taxReason} onChange={(e) => setTaxReason(e.target.value)} /></Field>
         </div>
       )}
+      {type === "transfer" && <p className="hint">A move between the company's own locations. It changes the location on the register, and any parts move with the asset. It changes no value. A sale is a disposal.</p>}
       {type === "revalue" && (
         <p className="hint">Enter what the asset is now worth in the books, not the increase. Do not record here: first-time Ind AS fair valuation, remeasurements, or a right-of-use change from a lease modification. An intangible needs an active market to be revalued.</p>
       )}
       {type === "impair" && (
         <>
           <p className="hint">Enter the loss your assessment found. The app does not estimate it.</p>
+          {indicators.length > 0 && (
+            <Field label="Logged indicator that prompted this (optional)">
+              <select value={indicator} onChange={(e) => setIndicator(e.target.value)} aria-label="Logged indicator">
+                <option value="">None chosen</option>
+                {indicators.map((i) => <option key={i.id} value={i.id}>{fmtDate(i.identified_on)}: {INDICATOR_LABEL[i.category]}</option>)}
+              </select>
+            </Field>
+          )}
           <Field label="Indicator and evidence"><textarea rows={2} value={evidence} onChange={(e) => setEvidence(e.target.value)} aria-label="Impairment evidence" /></Field>
         </>
       )}
@@ -260,17 +291,20 @@ function CorrectEvent({ event, onDone, onCancel }: { event: AssetEvent; onDone: 
   const [date, setDate] = useState(event.occurred_on);
   const [amount, setAmount] = useState(event.amount);
   const [consideration, setConsideration] = useState(event.consideration ?? "");
+  const [toLocation, setToLocation] = useState(event.to_location ?? "");
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const showLocation = event.event_type === "transfer" && !!event.to_location;
   const showAmount = ["improve", "revalue", "impair", "acquire", "opening_balance"].includes(event.event_type);
-  const showConsideration = ["dispose", "transfer"].includes(event.event_type);
+  const showConsideration = event.event_type === "dispose";
   const problems: string[] = [];
   if (!date) problems.push("Choose the corrected date");
   if (reason.trim().length < 3) problems.push("Give a reason for the correction");
   if (showAmount && !isValidAmount(amount)) problems.push("Amount must have at most two decimals");
   if (showConsideration && consideration && !isValidAmount(consideration)) problems.push("Consideration must have at most two decimals");
-  const changed = date !== event.occurred_on || (showAmount && amount !== event.amount) || (showConsideration && consideration !== (event.consideration ?? ""));
+  if (showLocation && !toLocation.trim()) problems.push("Say where the asset moved to");
+  const changed = date !== event.occurred_on || (showLocation && toLocation.trim() !== event.to_location) || (showAmount && amount !== event.amount) || (showConsideration && consideration !== (event.consideration ?? ""));
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -279,6 +313,7 @@ function CorrectEvent({ event, onDone, onCancel }: { event: AssetEvent; onDone: 
     setError(null);
     const body: Record<string, unknown> = { correction_reason: reason.trim() };
     if (date !== event.occurred_on) body.occurred_on = date;
+    if (showLocation && toLocation.trim() !== event.to_location) body.to_location = toLocation.trim();
     if (showAmount && amount !== event.amount) body.amount = cleanAmount(amount);
     if (showConsideration && consideration !== (event.consideration ?? "") && consideration) body.consideration = cleanAmount(consideration);
     try {
@@ -296,6 +331,7 @@ function CorrectEvent({ event, onDone, onCancel }: { event: AssetEvent; onDone: 
       <strong>Correct event #{event.id}: {humanise(event.event_type)}</strong>
       <div className="grid3">
         <Field label="Date"><input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Corrected date" /></Field>
+        {showLocation && <Field label="Moved to"><input value={toLocation} onChange={(e) => setToLocation(e.target.value)} aria-label="Corrected location" /></Field>}
         {showAmount && <Field label="Amount (INR)"><input value={amount} onChange={(e) => setAmount(e.target.value)} aria-label="Corrected amount" /></Field>}
         {showConsideration && <Field label="Consideration (INR)"><input value={consideration} onChange={(e) => setConsideration(e.target.value)} aria-label="Corrected consideration" /></Field>}
       </div>

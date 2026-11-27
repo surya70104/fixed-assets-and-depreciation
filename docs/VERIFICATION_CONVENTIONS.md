@@ -19,6 +19,14 @@ Sources: specification section 5; CARO 2020 clause 3(i)(b); register item N26 (I
   books were adjusted (a statement; the app changes no books). "Dealt with" requires a materiality decision. A corrected record
   needs its own treatment.
 * **Verification never changes the register.** If an asset is really gone, record its disposal there.
+* An asset with no quantity on the register is not compared on quantity.
+
+## Scanned results (Stage 16)
+* A result may be marked as scanned, with the scan's reference (required).
+* A CSV batch is recorded **all rows or none**; every row with a problem is named. An asset not selected in the programme, or
+  already recorded, is refused: an import never replaces an earlier check.
+* A row that shows the asset missing, elsewhere or in another quantity is recorded as that discrepancy, citing the scan.
+  Materiality is left undecided.
 
 ## Coverage
 * **Selected assets checked** = checked within the cycle / selected. **Whole register checked** = checked within the cycle /

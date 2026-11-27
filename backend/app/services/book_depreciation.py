@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import datetime as dt
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -16,13 +16,13 @@ from sqlalchemy.orm import Session
 
 from app.engines.book_depreciation import (
     AssetBookInput, BasisSpec, Capitalisation, Disposal, EngineError, OpeningSpec, YearLine, compute_book_schedule, fy_label,
-    ValueEvent,
+    Split, ValueEvent,
 )
 from app.errors import ServiceError
 from app.models import Asset, AssetBasis, AssetClass, AssetEvent, Entity
 from app.rules import library as rules
 from app.rules.library import SCHEDULE_II, RuleNotFoundError
-from app.services import basis_history
+from app.services import basis_history, splits
 from app.services.assets import get_asset, get_entity
 from app.services.events import effective_events
 
@@ -105,7 +105,7 @@ def build_inputs(
     )
 
     for event in events:
-        if event.event_type in UNMODELLED:
+        if event.event_type in UNMODELLED and event.to_location is None:  # a move changes no figure
             warnings.append(f"EVENT_NOT_MODELLED:{event.event_type}:{event.id}")
 
     openings = [e for e in events if e.event_type == "opening_balance" and e.basis == basis_row.basis]
@@ -134,7 +134,7 @@ def build_inputs(
         improvements, dispose, value_events = [], None, []
 
     estimates = [ValueEvent("estimate", on, new_method=v.method, new_life=v.useful_life_years, new_residual=v.residual)
-                 for on, v in history.changes if not (opening and on < opening.on)
+                 for on, v in history.estimates if not (opening and on < opening.on)
                  and not (dispose and on > dispose.occurred_on)]
     if other_openings and not openings and not acquire:
         estimates = []
@@ -151,8 +151,41 @@ def build_inputs(
         disposal=Disposal(dispose.occurred_on, dispose.consideration) if dispose else None,
         warnings=tuple(warnings),
         value_events=tuple(ValueEvent(v.event_type, v.occurred_on, v.amount, v.id) for v in value_events) + tuple(estimates),
+        splits=tuple(Split(row.split_on, row.cost, row.accumulated)
+                     for row in splits.parts_taken_from(db, asset.id, basis_row.basis)),
     )
+    if asset.split_on is not None:
+        spec, asset_input = _as_a_part(db, asset, basis_row, events, history, multiplier, fy_year, month)
     return spec, asset_input, multiplier
+
+
+def _as_a_part(db: Session, asset: Asset, basis_row: AssetBasis, events: list[AssetEvent], history, multiplier: Decimal,
+               fy_year: int, month: int) -> tuple[BasisSpec, AssetBookInput]:
+    """A part split out of an existing asset: the asset's own history up to that day, keeping only the part's share, then
+    whatever has been recorded against the part itself."""
+    own = splits.row_for_part(db, asset.id, basis_row.basis)
+    parent = get_asset(db, asset.parent_asset_id)
+    parent_basis = db.scalars(select(AssetBasis).where(AssetBasis.asset_id == parent.id, AssetBasis.basis == basis_row.basis)).first()
+    if own is None or parent_basis is None:
+        raise ServiceError(422, f"Asset {asset.code!r}: the split it came from has no {basis_row.basis} figures")
+    spec, before, _ = build_inputs(db, parent, parent_basis, effective_events(db, parent.id), fy_year, month)
+    day = own.split_on
+    disposal = next((e for e in events if e.event_type == "dispose"), None)
+    mine = tuple(ValueEvent("estimate", on, new_method=v.method, new_life=v.useful_life_years, new_residual=v.residual)
+                 for on, v in history.estimates if not (disposal and on > disposal.occurred_on))
+    asset_input = AssetBookInput(
+        opening=before.opening, acquisition=before.acquisition, in_service_on=before.in_service_on,
+        historic_start_on=before.historic_start_on,
+        improvements=tuple(i for i in before.improvements if i.on < day)
+        + tuple(Capitalisation(e.occurred_on, e.amount, e.id) for e in events if e.event_type == "improve"),
+        disposal=Disposal(disposal.occurred_on, disposal.consideration) if disposal else None,
+        warnings=before.warnings,
+        value_events=tuple(v for v in before.value_events if v.on < day)
+        + tuple(ValueEvent(e.event_type, e.occurred_on, e.amount, e.id) for e in events if e.event_type in ("revalue", "impair"))
+        + mine,
+        splits=tuple(s for s in before.splits if s.on < day) + (Split(day, own.cost, own.accumulated, keep=True),),
+    )
+    return replace(spec, shift_multiplier=multiplier), asset_input
 
 
 # ------------------------------------------------------------------------------------------------ one asset --------

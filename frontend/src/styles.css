@@ -150,12 +150,14 @@ td.empty { text-align: center; padding: 22px; }
   :root { --bg: #fff; font-size: 11px; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .print-only { display: block; }
-  .topbar, .tabs, .no-print, button, .seg, .drawer-wrap, [role="group"].inset { display: none !important; }
+  .topbar, .tabs, .no-print, button, .seg, .drawer-wrap, [role="group"].inset, form, input, select, textarea { display: none !important; }
   main { padding: 0; max-width: none; }
   .card { border-color: #ccc; padding: 8px 0; border-width: 0 0 1px; border-radius: 0; }
   .card-head, h2, h3 { break-after: avoid; }
   .table-wrap { overflow: visible; border-radius: 0; }
   table { font-size: 9px; }
+  table th, table .badge, table .small, table .muted { font-size: 9px; }
+  .stack > strong, .stack > .muted { break-after: avoid; }
   th, td { padding: 3px 4px; }
   th { position: static; white-space: normal; }
   thead { display: table-header-group; }

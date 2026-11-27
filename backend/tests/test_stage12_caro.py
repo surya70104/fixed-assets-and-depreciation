@@ -1,6 +1,7 @@
 """Stage 12: the CARO 2020 clause 3(i) pack - the facts behind its five limbs, never the audit opinion."""
 from __future__ import annotations
 
+import base64
 import datetime as dt
 
 import pytest
@@ -31,8 +32,12 @@ def status(w, value, why="Public limited company; no exemption applies"):
     return w.put(f"/api/entities/{w.eid}/caro-status", {"caro_status": value, "caro_basis": why})
 
 
+# the smallest thing that starts like a PDF: the app checks the file's first bytes, nothing more
+DOCUMENT = {"file_name": "representation.pdf", "content_base64": base64.b64encode(b"%PDF-1.4 representation").decode()}
+
+
 def benami(w, fy=2026, **over):
-    body = {"entity_id": w.eid, "fy_start_year": fy, "has_proceedings": False, "representation_reference": "MRL-2026 para 9",
+    body = {"document": DOCUMENT, "entity_id": w.eid, "fy_start_year": fy, "has_proceedings": False, "representation_reference": "MRL-2026 para 9",
             "represented_by": "A. Rao, Director", "represented_on": TODAY.isoformat()} | over
     return w.post("/api/caro-benami", body)
 

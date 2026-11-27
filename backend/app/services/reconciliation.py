@@ -39,7 +39,7 @@ RECON_FINDING_TYPES = {
     engine.F_LEDGER_NOT_MAPPED, engine.F_REGISTER_LEDGER, engine.F_DEPRECIATION, engine.F_ADDITIONS, engine.F_BELOW_THRESHOLD,
     engine.F_ZERO_CONSIDERATION, engine.F_PROCEEDS, engine.F_DISPOSAL_COST, engine.F_LEDGER_DISPOSAL_NO_REGISTER, engine.F_CWIP,
     engine.F_CWIP_BALANCE,
-    engine.F_FULLY_DEPRECIATED, F_ASSET_NOT_COMPUTABLE, F_MAPPED_ACCOUNT_MISSING, F_TB_ACCOUNT_NOT_MAPPED,
+    engine.F_FULLY_DEPRECIATED, engine.F_EXPENSED, F_ASSET_NOT_COMPUTABLE, F_MAPPED_ACCOUNT_MISSING, F_TB_ACCOUNT_NOT_MAPPED,
 }
 SENTINEL = object()
 
@@ -188,6 +188,7 @@ def run_reconciliation(
     entity_acc = ClassLedgerAcc()
     mapped_codes: set[str] = set()
     mapped_groups: set[str] = set()
+    review: list[tuple[str, str, Decimal]] = []
     for m in mappings:
         mapped_codes.add(m.account_code)
         tbl = by_code.get(m.account_code)
@@ -199,8 +200,12 @@ def run_reconciliation(
             balance = Decimal(0)
         else:
             balance = tbl.closing_balance
-            if tbl.group_name:
+            # an expense account under review does not make its neighbours fixed asset accounts
+            if tbl.group_name and m.role != "expense_review":
                 mapped_groups.add(tbl.group_name)
+        if m.role == "expense_review":
+            review.append((m.account_code, (tbl.account_name if tbl is not None else m.account_name) or "", balance))
+            continue
         target = led[m.asset_class_id] if m.asset_class_id is not None else entity_acc
         if m.role == "gross_block":
             target.gross = _add(target.gross, balance)
@@ -239,7 +244,7 @@ def run_reconciliation(
             ledger_expense=l.expense, ledger_proceeds=l.proceeds, ledger_cwip=l.cwip))
     config = engine.ReconConfig(entity_id, fy_start, fy_end, entity.capitalisation_threshold)
     entity_ledgers = engine.EntityLedgers(entity_acc.expense, entity_acc.proceeds, entity_acc.cwip,
-                                          cwip_service.balance_at(db, entity_id, fy_end))
+                                          cwip_service.balance_at(db, entity_id, fy_end), tuple(review))
     result = engine.reconcile(figures, entity_ledgers, facts, config)
     drafts = list(result.findings) + drafts
 

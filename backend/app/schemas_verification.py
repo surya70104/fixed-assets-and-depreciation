@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.input_types import InputDate
+from app.limits import MAX_QUANTITY
 from app.schemas_depreciation import Money2
 
 DiscrepancyType = Literal["missing", "location", "quantity", "condition", "other"]
@@ -53,6 +54,31 @@ class VerificationIn(BaseModel):
     discrepancy_note: str | None = None
     evidence: str | None = None
     correction_reason: str | None = Field(default=None, description="Required when the asset already has a record")
+    source: Literal["manual", "scan"] = "manual"
+    scan_reference: str | None = Field(default=None, max_length=300, description="scan only (required there)")
+
+
+class ScanRowIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    asset_code: str = Field(min_length=1, max_length=60)
+    verified_by: str = Field(min_length=1, max_length=200)
+    verified_on: InputDate
+    found: bool
+    scan_reference: str = Field(min_length=1, max_length=300)
+    observed_location: str | None = Field(default=None, max_length=300)
+    observed_quantity: Annotated[Decimal, Field(ge=0, le=MAX_QUANTITY, decimal_places=3)] | None = None
+    discrepancy_type: DiscrepancyType | None = None
+    discrepancy_note: str | None = Field(default=None, max_length=2000)
+
+
+class ScanResultsIn(BaseModel):
+    rows: list[ScanRowIn] = Field(min_length=1, max_length=2000)
+
+
+class ScanResultsOut(BaseModel):
+    recorded: int
+    discrepancies: int
 
 
 class VerificationOut(BaseModel):
@@ -68,7 +94,9 @@ class VerificationOut(BaseModel):
     discrepancy_note: str | None
     evidence: str | None
     register_location: str | None
-    register_quantity: Decimal
+    register_quantity: Decimal | None
+    source: str = "manual"
+    scan_reference: str | None = None
     correction_reason: str | None
     created_by: int | None
     created_at: dt.datetime
@@ -103,7 +131,7 @@ class ItemOut(BaseModel):
     asset_category: str
     class_code: str
     location: str | None
-    quantity: Decimal
+    quantity: Decimal | None
     whole_cost: Money2
     planned_by: dt.date | None
     status: str  # pending | overdue | verified | open_discrepancy | dealt_with | disposed_unverified

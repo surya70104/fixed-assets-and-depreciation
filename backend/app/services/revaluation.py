@@ -159,7 +159,7 @@ def sync_class(db: Session, entity_id: int, asset_class_id: int, user_id: int | 
     for fy, done in revalued.items():
         latest = max(done.values())
         missing = [a.code for a in assets if a.id not in done and (a.acquired_on is None or a.acquired_on <= latest)
-                   and (a.disposed_on is None or a.disposed_on > latest)]
+                   and (a.disposed_on is None or a.disposed_on > latest) and (a.split_on is None or a.split_on <= latest)]
         if not missing:
             continue
         table = f"asset_class:{fy}"

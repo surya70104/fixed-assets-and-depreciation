@@ -15,7 +15,7 @@ findings in step). **A Chartered Accountant should confirm each judgement call b
 | 6 | Standalone use | With no `OAK_FA_SPINE_URL` there is **no Trial Balance** ("No Trial Balance connected"). Only a company made by the optional demo seed (`entity.uses_sample_trial_balance`) reads the JSON sample files in `backend/fixtures/trial_balances`. The adapter was written from the Spine's migrations; it has been tested against a throw-away database of the same shape, **not against your live Spine data**. Set `OAK_FA_SPINE_URL` to try it. |
 
 ## Mapping accounts
-* One Trial Balance account has one role: `gross_block`, `accumulated_depreciation`, `depreciation_expense`, `disposal_proceeds` or `cwip`.
+* One Trial Balance account has one role: `gross_block`, `accumulated_depreciation`, `depreciation_expense`, `disposal_proceeds`, `cwip` or `expense_review` (an expense account to look through for capital items).
 * Gross block and accumulated depreciation **must** name an asset class. The other three may name a class or, left empty, cover the whole entity.
 * Signs: gross block and CWIP and expense are debit balances (positive); accumulated depreciation and disposal proceeds are credit balances, so they are turned positive before comparing.
 * A class with register amounts but no mapped ledger cannot be reconciled: it is reported as `unmapped` and raises `LEDGER_NOT_MAPPED`. It never quietly matches.
@@ -33,6 +33,12 @@ The register totals are the **Stage 4 books schedule** of the chosen basis at th
 | 4 | Disposals | A disposal with no consideration **or zero** consideration is flagged (a scrapped asset is legitimate, but it must be a conscious review). Disposal proceeds in the ledger must equal the consideration in the register. Credits to the gross block must equal the register's disposals at cost. Ledger disposal credits or proceeds with **no** register disposal are a defect. |
 | 5 | CWIP put to use | **A heuristic**, because the ledger has no asset-by-asset detail. An asset put to use in the year is flagged only if (a) the gross block ledger is **short** of the register by at least its cost **and** (b) the CWIP ledger still holds at least that much. First, assets whose costs add up **exactly** to the shortfall are flagged (strong evidence). If none do, the largest assets that fit inside both are flagged as **possible**. Without a CWIP account the check says it was not run. |
 | 6 | Fully depreciated, still in use | An undisposed asset whose carrying amount has reached its residual value is listed as a useful-life review point (Schedule II Part C Note 3; Ind AS 16 para 51). |
+
+## Purchases that may have been written off (Stage 16)
+Expense accounts a person maps as `expense_review` (for example repairs and maintenance) are flagged, as a warning, when the
+**account balance is above** the capitalisation threshold. A Trial Balance holds account totals only: the app cannot see a
+single purchase, and a flag does not mean anything was wrongly expensed. Without such a mapping, or without a threshold, the
+check says it was not run. These accounts do not count as fixed asset accounts when looking for unmapped ones.
 
 ## Findings
 * A new difference becomes an **open** finding. The same difference on the next run is the **same** finding (its numbers refreshed), never a duplicate.

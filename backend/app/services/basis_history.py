@@ -3,7 +3,9 @@
 * The asset_basis row holds the values in force NOW. The revision rows hold how they got there.
 * Replaying the revisions in the order they were made gives the ORIGINAL values and the later changes in estimate:
   - 'estimate' adds a new set of values from its effective date (Ind AS 16 paras 51 and 61 with Ind AS 8: prospective);
-  - 'correction' replaces whatever set was latest at the time: it was a mistake, so the years it covered are recalculated.
+  - 'correction' replaces whatever set was latest at the time: it was a mistake, so the years it covered are recalculated;
+  - 'split' records that part of the asset left on that day, taking its share of the residual. The values shown change from
+    then; the calculation does it through the split itself, so a 'split' is not a change in estimate.
 * With no revisions, the original values are simply the current ones.
 """
 from __future__ import annotations
@@ -29,7 +31,8 @@ class Values:
 @dataclass(frozen=True)
 class Timeline:
     original: Values
-    changes: tuple[tuple[dt.date, Values], ...] = ()  # changes in estimate, oldest effective date first
+    changes: tuple[tuple[dt.date, Values], ...] = ()  # every dated change, oldest effective date first
+    estimates: tuple[tuple[dt.date, Values], ...] = ()  # only the changes in estimate: what the calculation applies
 
     def in_force(self, on: dt.date) -> Values:
         current = self.original
@@ -59,13 +62,16 @@ def timeline(db: Session, basis: AssetBasis) -> Timeline:
     first = rows[0]
     original = Values(first.previous_method, first.previous_useful_life_years, first.previous_residual, first.previous_start_on)
     changes: list[tuple[dt.date, Values]] = []
+    estimates: list[tuple[dt.date, Values]] = []
     for row in rows:
         values = Values(row.method, row.useful_life_years, row.residual, row.start_on)
-        if row.kind == "estimate":
+        if row.kind in ("estimate", "split"):
             changes.append((row.effective_from, values))
+            if row.kind == "estimate":
+                estimates.append(changes[-1])
         elif changes:
             changes[-1] = (changes[-1][0], values)
             original = replace(original, start_on=values.start_on)
         else:
             original = values
-    return Timeline(original, tuple(changes))
+    return Timeline(original, tuple(changes), tuple(estimates))

@@ -5,6 +5,7 @@ import { fmtDate, fyLabel } from "../format";
 import { useAsync } from "../hooks";
 import { useSession } from "../session";
 import type { AgeingBasis, AssetCategory3, BasisName, Movement, PpeCategoryNote, ScheduleIII } from "../types";
+import ComparativeForm from "./ComparativeForm";
 import { Ageing, CompletionSchedule } from "./CwipScreen";
 
 const BASIS_LABEL: Record<BasisName, string> = { ind_as: "Ind AS 16", schedule_ii: "Schedule II" };
@@ -65,6 +66,9 @@ function CategoryNote({ note, current, previous, incomplete }: { note: PpeCatego
             <span className="muted">Accumulated {accumulatedWord} and impairment</span>
             <Block label={`${title} accumulated ${label}`} note={note} year={year} columns={accumulated(note.category === "intangible")} incomplete={incomplete[year]} />
           </div>
+        ))}
+        {note.classes.filter((k) => k.previous_source).map((k) => (
+          <p key={k.asset_class_id} className="small"><Badge tone="warn">Typed in</Badge> {k.class_name}, {previous}: not worked out by the app. Taken from: {k.previous_source}</p>
         ))}
         <strong>Net block</strong>
         <div className="table-wrap">
@@ -181,6 +185,7 @@ export default function ScheduleIIINote() {
         </>
       )}
       <TitleDeeds deeds={data.title_deeds} />
+      <ComparativeForm data={data} entityId={entityId} basis={data.basis} onSaved={report.reload} />
     </div>
   );
 }

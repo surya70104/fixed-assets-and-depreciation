@@ -3,24 +3,24 @@
 A module of the OAK Audit suite. One asset, three ledgers (Companies Act Schedule II, Ind AS 16, income-tax block), computed
 from the same events, with the statutory working papers produced from them.
 
-**Status: all 15 build stages are done. It is NOT ready for real client use:** there is no sign-in or company access control,
+**Status: all 16 build stages are done. It is NOT ready for real client use:** there is no sign-in or company access control,
 no Chartered Accountant has checked it, it has never been connected to the real Financial Spine, and some requirements are only
 partly met. Read [`docs/HANDOVER.md`](docs/HANDOVER.md) first.
 
 ## The six screens
 | Screen | What it does |
 |---|---|
-| 1 Register | Assets, asset classes, events, books figures side by side, components, yearly review, revaluation and title deeds |
+| 1 Register | Assets, asset classes, events (including transfers), books figures side by side, components and splitting, impairment indicators, yearly review, revaluation and title deeds |
 | 2 Blocks | Income-tax blocks (section 33): additions, the half-rate test, sales, depreciation, and the assets behind them |
 | 3 Reconciliation | Register against a locked Trial Balance, six register checks, findings |
-| 4 Verification | Physical verification programmes, results, discrepancies and treatment |
+| 4 Verification | Physical verification programmes, results typed in or imported from scans, discrepancies and treatment |
 | 5 CWIP | Capital work in progress and intangibles under development, ageing, completion schedule |
 | 6 Outputs | Schedule III fixed-asset note, CARO 3(i) pack, deferred tax bridge; print through the browser |
 
 The top bar has **Entity** (the company) and **Financial year** (from 2025-26). There is **no Role dropdown and no sign-in**:
 the app opens ready to use and does everything as one default user (id 1). **Do not host it for others.**
 
-## The 15 stages
+## The 16 stages
 | Pass 1 | Pass 2 |
 |---|---|
 | 1 Foundation and database | 8 Component accounting |
@@ -31,6 +31,7 @@ the app opens ready to use and does everything as one default user (id 1). **Do 
 | 6 Trial Balance reconciliation | 13 Schedule III note |
 | 7 Screens 1 to 3 | 14 Deferred tax bridge |
 | | 15 End-to-end test, printing, hardening |
+| | 16 Gaps closed: transfers, splitting, AS 10 review, CARO quantity and attachment, written-off check, scans, indicators, typed-in comparative, print check |
 
 Added along the way: freehold land, and keeping past years unchanged when a useful life, residual value or method changes.
 "Done" means built and tested, not that every requirement is fully met: see the known gaps in the handover.

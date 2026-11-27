@@ -106,7 +106,7 @@ function ProperRecords({ limb }: { limb: NonNullable<Pack["proper_records"]> }) 
           ))}</tbody>
         </table></div>
       )}
-      <p className="hint">Quantity is saved as 1 when nobody enters it, so the app cannot tell whether a quantity was checked. Location is shown as the register has it today.</p>
+      <p className="hint">A missing quantity or location is listed for tangible assets. Assets entered before quantity became optional show 1, which may never have been checked. Location is shown as the register has it today.</p>
     </LimbCard>
   );
 }

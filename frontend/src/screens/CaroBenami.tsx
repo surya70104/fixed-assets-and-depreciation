@@ -6,6 +6,16 @@ import type { CaroPack } from "../types";
 import { todayIso } from "./ComponentThresholds";
 
 type YesNo = "" | "yes" | "no";
+const MAX_BYTES = 5 * 1024 * 1024;
+
+function toBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).replace(/^data:[^,]*,/, ""));
+    reader.onerror = () => reject(new Error("The file could not be read"));
+    reader.readAsDataURL(file);
+  });
+}
 
 /** CARO 3(i)(e) cannot be computed: a person records what the company represents, and which document says so. */
 export default function CaroBenami({ limb, entityId, fy, onSaved }: {
@@ -19,6 +29,7 @@ export default function CaroBenami({ limb, entityId, fy, onSaved }: {
   const [reference, setReference] = useState("");
   const [by, setBy] = useState("");
   const [on, setOn] = useState(todayIso());
+  const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const ready = has !== "" && reference.trim() !== "" && by.trim() !== "" && on !== ""
@@ -28,19 +39,35 @@ export default function CaroBenami({ limb, entityId, fy, onSaved }: {
     setBusy(true);
     setError(null);
     try {
+      const document = file ? { file_name: file.name, content_base64: await toBase64(file) } : null;
       await api.recordBenami({
+        document,
         entity_id: entityId, fy_start_year: fy, has_proceedings: has === "yes",
         proceedings_details: has === "yes" ? details.trim() : null,
         disclosed_in_financial_statements: has === "yes" ? disclosed === "yes" : null,
         representation_reference: reference.trim(), represented_by: by.trim(), represented_on: on,
       });
       setOpen(false);
-      setHas(""); setDetails(""); setDisclosed(""); setReference(""); setBy("");
+      setHas(""); setDetails(""); setDisclosed(""); setReference(""); setBy(""); setFile(null);
       onSaved();
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy(false);
+    }
+  }
+
+  const tooBig = file !== null && file.size > MAX_BYTES;
+
+  async function fetchDocument(id: number, name: string) {
+    setError(null);
+    try {
+      const url = URL.createObjectURL(await api.benamiDocument(id));
+      const link = Object.assign(window.document.createElement("a"), { href: url, download: name });
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setError((e as Error).message);
     }
   }
 
@@ -52,10 +79,14 @@ export default function CaroBenami({ limb, entityId, fy, onSaved }: {
           {latest.has_proceedings && <div><dt>Details</dt><dd>{latest.proceedings_details}</dd></div>}
           {latest.has_proceedings && <div><dt>Disclosed in the financial statements</dt><dd>{latest.disclosed_in_financial_statements ? "Yes" : "No"}</dd></div>}
           <div><dt>Representation</dt><dd>{latest.representation_reference}, by {latest.represented_by} on {fmtDate(latest.represented_on)}</dd></div>
+          <div><dt>Document attached</dt><dd>{latest.document
+            ? <>{latest.document.file_name} <button type="button" className="link" onClick={() => fetchDocument(latest.id, latest.document!.file_name)}>Download</button></>
+            : "None"}</dd></div>
           {limb.history_count > 1 && <div><dt>Earlier entries kept</dt><dd>{limb.history_count - 1}</dd></div>}
         </dl>
       )}
-      <p className="hint">This answer cannot be worked out from the register. It rests on the company's written representation. Record which document says so; the app does not store the file itself.</p>
+      <p className="hint">This answer cannot be worked out from the register. It rests on the company's written representation. Record which document says so, and attach it.</p>
+      {!open && error && <Banner tone="bad">{error}</Banner>}
       {!open && <div className="row"><button type="button" onClick={() => setOpen(true)}>{latest ? "Record a new representation" : "Record the representation"}</button></div>}
       {open && (
         <div className="stack inset" role="group" aria-label="Benami representation">
@@ -79,11 +110,14 @@ export default function CaroBenami({ limb, entityId, fy, onSaved }: {
             <Field label="Given by (for the company)"><input value={by} onChange={(e) => setBy(e.target.value)} aria-label="Given by" /></Field>
             <Field label="Dated"><input type="date" max={todayIso()} value={on} onChange={(e) => setOn(e.target.value)} aria-label="Representation date" /></Field>
           </div>
+          <Field label="The representation document" hint="PDF, PNG, JPEG or Word (.docx), up to 5 MB. Without it, this limb stays incomplete" error={tooBig ? "The file is larger than 5 MB" : undefined}>
+            <input type="file" accept=".pdf,.png,.jpg,.jpeg,.docx" onChange={(e) => setFile(e.target.files?.[0] ?? null)} aria-label="Representation document" />
+          </Field>
           <p className="hint">Saved entries cannot be edited. To correct one, record a new representation: the latest one counts.</p>
           {error && <Banner tone="bad">{error}</Banner>}
           <div className="row end">
             <button type="button" onClick={() => setOpen(false)}>Cancel</button>
-            <button type="button" className="primary" disabled={!ready || busy} onClick={save}>{busy ? "Saving..." : "Save representation"}</button>
+            <button type="button" className="primary" disabled={!ready || busy || tooBig} onClick={save}>{busy ? "Saving..." : "Save representation"}</button>
           </div>
         </div>
       )}

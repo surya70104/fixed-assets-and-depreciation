@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.schemas_assets import Amount
 from app.schemas_depreciation import Money2
 
-Role = Literal["gross_block", "accumulated_depreciation", "depreciation_expense", "disposal_proceeds", "cwip"]
+Role = Literal["gross_block", "accumulated_depreciation", "depreciation_expense", "disposal_proceeds", "cwip", "expense_review"]
 
 
 class EntitySettingsIn(BaseModel):

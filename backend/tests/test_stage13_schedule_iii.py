@@ -155,7 +155,7 @@ class TestNothingIsLeftOutQuietly:
 
     def test_an_empty_register_gives_an_empty_note(self, w):
         body = note(w)
-        assert body["ppe_note"] == {"categories": [], "left_out": [], "problems": []}
+        assert body["ppe_note"] == {"categories": [], "left_out": [], "problems": [], "typed_in": [], "typed_ignored": []}
 
 
 # ================================================================================================= work in progress ===

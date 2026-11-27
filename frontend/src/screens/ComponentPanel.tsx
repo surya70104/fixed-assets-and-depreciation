@@ -55,7 +55,7 @@ export default function ComponentPanel({ asset, onChanged }: { asset: Asset; onC
             </div>
           )}
           {row.component_state === "not_assessed" && row.check !== "disposed" && (
-            <p className="hint">Parts can be listed only when an asset is first entered (new or cut-over). Splitting an asset that already has history would also split its past depreciation, which this version does not do. If this asset needs splitting, leave it "Not assessed".</p>
+            <p className="hint">An asset is marked componentised only when its parts are listed: when it is first entered, or later with "Split into components" below. A split starts on the first day of a financial year and leaves earlier years unchanged.</p>
           )}
           {assessing && <AssessForm asset={asset} onCancel={() => setAssessing(false)} onDone={() => { setAssessing(false); status.reload(); history.reload(); onChanged(); }} />}
           {(history.data ?? []).length > 0 && (

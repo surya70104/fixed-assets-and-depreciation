@@ -93,7 +93,7 @@ describe("Asset drawer: components", () => {
     const m = mockApi({ "GET /api/component-status": statusOf([checkRow()]), "GET /api/assets/1/component-assessments": [], "POST /api/assets/1/component-assessment": {} });
     renderWithSession(<ComponentPanel asset={asset()} onChanged={() => {}} />);
     expect(await screen.findByText("Needs a component assessment")).toBeInTheDocument();
-    expect(screen.getByText(/Parts can be listed only when an asset is first entered/)).toBeInTheDocument();
+    expect(screen.getByText(/later with "Split into components" below/)).toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Assess" }));
     const submit = screen.getByRole("button", { name: "Record decision" });
     await userEvent.type(screen.getByLabelText("Assessment basis"), "short");

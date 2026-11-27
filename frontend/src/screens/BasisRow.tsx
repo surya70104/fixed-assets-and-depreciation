@@ -89,7 +89,7 @@ export default function BasisRow({ asset, basis, revisions, onSaved }: {
         <ul className="small muted" aria-label={`${title} changes`}>
           {revisions.map((r) => (
             <li key={r.id}>
-              {r.kind === "estimate" ? <>From {fmtDate(r.effective_from)} (change in estimate)</> : "Correction of a mistake"}:{" "}
+              {r.kind === "estimate" ? <>From {fmtDate(r.effective_from)} (change in estimate)</> : r.kind === "split" ? <>From {fmtDate(r.effective_from)} (parts split out)</> : "Correction of a mistake"}:{" "}
               {METHOD_LABEL[r.previous_method]}, {Number(r.previous_useful_life_years)} years, residual <Money value={r.previous_residual} /> {"→"}{" "}
               {METHOD_LABEL[r.method]}, {Number(r.useful_life_years)} years, residual <Money value={r.residual} />. {r.reason}
             </li>

@@ -18,6 +18,7 @@ from tests.conftest import make_user
 from tests.test_stage3 import basis_body, new_asset, w  # noqa: F401  (w is a fixture)
 from tests.test_stage6_api import PERIOD_END, PERIOD_START, r  # noqa: F401  (r is the Trial Balance fixture)
 from tests.test_stage10_value_and_title import NOT_OURS, OURS
+from tests.test_stage12_caro import DOCUMENT
 
 TODAY = dt.date.today()
 ZERO = D(0)
@@ -154,6 +155,7 @@ def test_a_year_from_the_first_asset_to_every_output(r):
 
     ok(w.put(f"/api/entities/{w.eid}/caro-status", {"caro_status": "applicable", "caro_basis": "Public company; no exemption"}))
     ok(w.post("/api/caro-benami", {"entity_id": w.eid, "fy_start_year": YEAR, "has_proceedings": False,
+                                   "document": DOCUMENT,
                                    "representation_reference": "MRL 2026 para 9", "represented_by": "A. Rao",
                                    "represented_on": TODAY.isoformat()}))
     for year, pct in ((YEAR - 1, "25.168"), (YEAR, "25.168")):

@@ -11,10 +11,10 @@ from sqlalchemy.orm import Session
 
 from app import findings
 from app.errors import ServiceError, not_found
-from app.models import Asset, AssetBasis, AssetBasisRevision, AssetClass, Entity
+from app.models import Asset, AssetBasis, AssetBasisRevision, AssetClass, Entity, ImpairmentIndicator
 from app.rules import library as rules
 from app.rules.library import INCOME_TAX_BLOCK_RATES, SCHEDULE_II, RuleNotFoundError
-from app.services import basis_history, components
+from app.services import basis_history, components, splits
 from app.services.events import EventData, effective_events, post_event
 
 
@@ -103,6 +103,8 @@ def upsert_basis(db: Session, user_id: int | None, asset: Asset, data: BasisData
         raise ServiceError(422, "Only an asset in a freehold land class can be left undepreciated")
     basis = db.scalars(select(AssetBasis).where(AssetBasis.asset_id == asset.id, AssetBasis.basis == data.basis)).first()
     revision = _plan_revision(db, user_id, asset, basis, data)
+    splits.guard_basis(db, asset, is_new=basis is None, change_type=revision.kind if revision else None,
+                       effective_from=revision.effective_from if revision else None)
     if basis is None:
         basis = AssetBasis(entity_id=asset.entity_id, asset_id=asset.id, basis=data.basis, method=data.method, created_by=user_id)
         db.add(basis)
@@ -227,7 +229,7 @@ class AssetData:
     description: str
     asset_class_id: int
     cost: Decimal = Decimal("0")
-    quantity: Decimal = Decimal("1")
+    quantity: Decimal | None = None  # None = not recorded: CARO 3(i)(a) lists it
     location: str | None = None
     invoice_ref: str | None = None
     acquired_on: dt.date | None = None
@@ -405,3 +407,53 @@ def _register_one(db: Session, user_id: int | None, data: AssetData) -> Asset:
         upsert_basis(db, user_id, asset, basis_data)
     db.refresh(asset)
     return asset
+
+
+def set_particulars(db: Session, user_id: int | None, asset: Asset, *, quantity: Decimal | None, location: str | None) -> Asset:
+    where = (location or "").strip() or None
+    if quantity is None and where is None:
+        raise ServiceError(422, "Give a quantity or a location")
+    if where is not None:
+        if (asset.location or "").strip() and asset.location.strip() != where:
+            raise ServiceError(409, f"{asset.code} is already recorded at {asset.location}. To move it, record a transfer, which "
+                                    "keeps the history")
+        asset.location = where
+    if quantity is not None:
+        asset.quantity = quantity
+    db.flush()
+    db.refresh(asset)
+    return asset
+
+
+# The app's own list of categories, for sorting what a person observed. It is not a quotation from any standard.
+EXTERNAL_INDICATORS = ("market_value_decline", "adverse_environment", "interest_rates", "other_external")
+
+
+def indicator_source(category: str) -> str:
+    return "external" if category in EXTERNAL_INDICATORS else "internal"
+
+
+def indicators_of(db: Session, asset_id: int) -> list[ImpairmentIndicator]:
+    return list(db.scalars(select(ImpairmentIndicator).where(ImpairmentIndicator.asset_id == asset_id)
+                           .order_by(ImpairmentIndicator.identified_on, ImpairmentIndicator.id)))
+
+
+def record_indicator(db: Session, user_id: int | None, asset: Asset, *, identified_on: dt.date, category: str,
+                     description: str) -> ImpairmentIndicator:
+    """Log a sign that an asset may be impaired. The app records it; it does not estimate any recoverable amount and does
+    not decide whether there is an impairment."""
+    text = (description or "").strip()
+    if len(text) < 10:
+        raise ServiceError(422, "Describe what was observed, in at least 10 characters")
+    if identified_on > dt.date.today():
+        raise ServiceError(422, "The date cannot be in the future")
+    if asset.acquired_on and identified_on < asset.acquired_on:
+        raise ServiceError(422, f"{asset.code} was only acquired on {asset.acquired_on}")
+    if asset.disposed_on and identified_on > asset.disposed_on:
+        raise ServiceError(422, f"{asset.code} was disposed of on {asset.disposed_on}")
+    row = ImpairmentIndicator(entity_id=asset.entity_id, asset_id=asset.id, identified_on=identified_on, category=category,
+                              description=text, created_by=user_id)
+    db.add(row)
+    db.flush()
+    db.refresh(row)
+    return row

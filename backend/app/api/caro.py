@@ -1,15 +1,18 @@
 """Endpoints: the CARO 3(i) pack, whether CARO applies, and the benami representation (Stage 12)."""
 from __future__ import annotations
 
+import base64
+import binascii
 import datetime as dt
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 
 from app.api.deps import current_user, writer
 from app.api.property import revaluation_out
 from app.db import get_db
+from app.errors import ServiceError
 from app.models import AppUser, CaroBenami, Entity
 from app.schemas import EntityOut
 from app.schemas_caro import (
@@ -58,7 +61,14 @@ def caro_pack(entity_id: int, fy_start_year: FyYear, db: Db, _: User, basis: Bas
 @router.post("/caro-benami", response_model=BenamiOut, status_code=201)
 def record_benami(body: BenamiIn, db: Db, user: Writer) -> CaroBenami:
     """Record what the company represents about benami proceedings for a year. A new entry replaces the earlier one."""
-    row = caro.record_benami(db, user.id, **body.model_dump())
+    document = None
+    if body.document is not None:
+        try:
+            content = base64.b64decode(body.document.content_base64, validate=True)
+        except (binascii.Error, ValueError):
+            raise ServiceError(422, "The attached file did not arrive intact: attach it again") from None
+        document = (body.document.file_name, content)
+    row = caro.record_benami(db, user.id, document=document, **body.model_dump(exclude={"document"}))
     db.refresh(row)
     return row
 
@@ -67,3 +77,11 @@ def record_benami(body: BenamiIn, db: Db, user: Writer) -> CaroBenami:
 def benami_history(entity_id: int, fy_start_year: FyYear, db: Db, _: User) -> list[CaroBenami]:
     get_entity(db, entity_id)
     return caro.benami_history(db, entity_id, fy_start_year)
+
+
+@router.get("/caro-benami/{benami_id}/document", response_class=Response, tags=["CARO 3(i)"])
+def benami_document(benami_id: int, db: Db, _: User) -> Response:
+    """The attached representation, as a download."""
+    row = caro.get_document(db, benami_id)
+    return Response(row.content, media_type=row.content_type, headers={
+        "Content-Disposition": f'attachment; filename="{row.file_name}"', "X-Content-Type-Options": "nosniff"})

@@ -11,8 +11,8 @@ every asset whose cost is above the threshold a person has set for its class.
 * "Cost" is the WHOLE asset: the main part plus its live components, including improvements. "Above" means strictly more.
 * A component is an asset row of its own (own cost, life and events) under its parent, in the same class and tax block. The
   parent's cost is what is LEFT after the components, so nothing is counted twice.
-* Components are created only when the asset is first entered (new or cut-over). Splitting an asset that already has history
-  would mean splitting its past depreciation, which is deliberately not done here.
+* Components can be listed when the asset is first entered, or split out of an existing asset as at the first day of a
+  financial year (`services/splits.py`). Past years are never changed.
 """
 from __future__ import annotations
 
@@ -27,6 +27,7 @@ from app import findings
 from app.errors import ServiceError
 from app.models import Asset, AssetClass, ComponentAssessment, ComponentPolicy, Finding
 from app.money import format_inr, round_money
+from app.services import splits
 from app.services.events import effective_events
 
 F_NOT_ASSESSED = "COMPONENT_NOT_ASSESSED"
@@ -76,7 +77,8 @@ def own_cost(db: Session, asset: Asset) -> Decimal:
     base = Decimal(asset.cost)
     since = None
     if openings:
-        base = max([base] + [Decimal(e.amount) for e in openings])
+        left_by_splits = splits.register_cost_taken_from(db, asset.id)
+        base = max([base] + [Decimal(e.amount) - left_by_splits for e in openings])
         since = min(e.occurred_on for e in openings)
     improvements = sum((Decimal(e.amount) for e in events
                         if e.event_type == "improve" and (since is None or e.occurred_on >= since)), Decimal(0))
@@ -252,9 +254,8 @@ def assess(db: Session, user_id: int | None, asset: Asset, *, state: str, basis:
 
     if state == "componentised":
         if not live:
-            raise ServiceError(422, "An asset can be marked componentised only when its components are listed, and components "
-                                    "are added when the asset is first entered (new or cut-over). An existing unsplit asset "
-                                    "stays 'not assessed' with its finding open.")
+            raise ServiceError(422, "An asset can be marked componentised only when its components are listed. List them when "
+                                    "the asset is first entered, or split them out of it ('Split into components').")
     elif live:
         raise ServiceError(409, f"{asset.code} has components ({', '.join(p.code for p in live)}), so it is componentised")
     if state == "assessed_not_significant" and len(basis or "") < MIN_BASIS_LENGTH:

@@ -32,7 +32,12 @@ Conventions (each is a judgement call; see docs/BOOK_DEPRECIATION_CONVENTIONS.md
 * Change in estimate (useful life, residual value or method): from its date (included) the carrying amount, less the new
   residual, is depreciated by the new method over what is left of the new TOTAL life, counted from when depreciation began.
   The carrying amount does not move and earlier days and years keep the old figures.
-* Transfer is not modelled; the caller reports it as a warning.
+* A transfer only moves an asset from one place to another: it changes no figure.
+* Split (Stage 16): on the first day of a financial year, before that year's opening figures, a share of the gross amount and
+  of the accumulated depreciation leaves the asset. Everything that remains is scaled by the same share (each cost slice, its
+  yearly charge, its residual floor), so on that day the totals are exact, and afterwards the asset and its parts together
+  depreciate as the whole would have (each side rounds its own yearly charge, so they can differ by a paisa a year). The
+  part is computed from the SAME history up to that day, keeping only its share. Earlier years never change.
 """
 from __future__ import annotations
 
@@ -94,6 +99,14 @@ class ValueEvent:
 
 
 @dataclass(frozen=True)
+class Split:
+    on: dt.date  # the first day of a financial year
+    cost: Decimal  # the gross amount that moves
+    accumulated: Decimal  # the accumulated depreciation that moves with it
+    keep: bool = False  # False: this share leaves the asset. True: this IS the part, which keeps only this share.
+
+
+@dataclass(frozen=True)
 class AssetBookInput:
     opening: OpeningSpec | None = None
     acquisition: Capitalisation | None = None
@@ -103,6 +116,7 @@ class AssetBookInput:
     disposal: Disposal | None = None
     warnings: tuple[str, ...] = ()  # carried through to every line (e.g. events this engine does not model)
     value_events: tuple[ValueEvent, ...] = ()  # revaluations and impairments
+    splits: tuple[Split, ...] = ()  # in date order; a `keep` split, if any, comes last of those on or before its day
 
 
 # ----------------------------------------------------------------------------------------------- output -----------
@@ -277,6 +291,16 @@ def compute_book_schedule(
 
     if not first_dates:
         return [zero_line(to_fy_year, "NOTHING_CAPITALISED")]
+    kept_from: int | None = None  # a part exists only from the year of its split
+    for part in asset.splits:
+        year = fy_year_of(part.on, fy_start_month)
+        if part.on != fy_bounds(year, fy_start_month)[0]:
+            raise EngineError(f"A split must be dated the first day of a financial year, not {part.on}")
+        if part.keep:
+            kept_from = year
+    if kept_from is not None and to_fy_year < kept_from:
+        return [zero_line(to_fy_year, "NOT_YET_SPLIT")]
+
     first_fy = fy_year_of(min(first_dates), fy_start_month)
     if to_fy_year < first_fy:
         return [zero_line(to_fy_year, "BEFORE_FIRST_EVENT")]
@@ -321,6 +345,29 @@ def compute_book_schedule(
                 "Record a revised useful life before depreciating it.")
         return _Slice("improvement", item.amount, ZERO, ZERO, item.on, item.amount / remaining, None)
 
+    def take_share(part: Split) -> None:
+        nonlocal residual, main_cost
+        gross = sum((s.cost for s in slices), ZERO)
+        accumulated = sum((s.accumulated for s in slices), ZERO)
+        new_gross = part.cost if part.keep else gross - part.cost
+        new_accumulated = part.accumulated if part.keep else accumulated - part.accumulated
+        if not slices or not (ZERO < new_gross <= gross) or not (ZERO <= new_accumulated <= min(accumulated, new_gross)):
+            raise EngineError(f"The split dated {part.on} takes more than the asset holds on that day: the history before it "
+                              "has changed, or the split is wrong")
+        share = new_gross / gross
+        accumulated_share = new_accumulated / accumulated if accumulated else ZERO
+        for s in slices[1:]:
+            s.cost, s.accumulated = round_money(s.cost * share), round_money(s.accumulated * accumulated_share)
+        for s in slices:
+            s.floor, s.annual = s.floor * share, s.annual * share
+        first = slices[0]  # absorbs the rounding, so the totals are exact to the paisa
+        first.cost = new_gross - sum((s.cost for s in slices[1:]), ZERO)
+        first.accumulated = new_accumulated - sum((s.accumulated for s in slices[1:]), ZERO)
+        if residual is not None:
+            residual = residual * share
+        if main_cost is not None:
+            main_cost = main_cost * share
+
     for fy in range(first_fy, to_fy_year + 1):
         fy_start, fy_end = fy_bounds(fy, fy_start_month)
         year_days = (fy_end - fy_start).days + 1
@@ -331,6 +378,9 @@ def compute_book_schedule(
 
         if asset.opening and asset.opening.on == fy_start:
             slices.append(new_main(asset.opening.cost, asset.opening.accumulated, fy_start))
+        for part in asset.splits:  # before the opening figures, so that a class's totals carry over from last year unchanged
+            if part.on == fy_start:
+                take_share(part)
 
         opening_cost = sum((s.cost for s in slices), ZERO)
         opening_acc = sum((s.accumulated for s in slices), ZERO)
@@ -472,6 +522,8 @@ def compute_book_schedule(
             charge_total, disposals, consideration, gain, closing_wdv, disposal_cost, disposal_acc, closing_cost, closing_acc,
             asset.warnings + tuple(notes), revalued, impaired, cost_change, eliminated, tuple(changes),
         ))
+    if kept_from is not None:
+        return [line if line.fy_start_year >= kept_from else zero_line(line.fy_start_year, "NOT_YET_SPLIT") for line in lines]
     return lines
 
 

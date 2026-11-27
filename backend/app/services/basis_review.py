@@ -20,7 +20,14 @@ from app.services.assets import get_entity
 from app.services.events import effective_events
 
 F_MISSING = "BASIS_REVIEW_MISSING"
-BASIS = "ind_as"
+
+
+def review_basis(framework: str) -> str:
+    """The basis the company's statements are prepared on: Ind AS 16, or for an AS company the books basis it keeps under
+    AS 10 (recorded as Schedule II)."""
+    return "schedule_ii" if framework == "as" else "ind_as"
+
+
 MIN_TEXT = 10
 
 
@@ -32,8 +39,10 @@ class ReviewRow:
     changed_in_year: bool
 
 
-def _in_use_by(events: list[AssetEvent], asset: Asset, day: dt.date) -> bool:
-    if any(e.event_type == "opening_balance" and e.basis == BASIS and e.occurred_on <= day for e in events):
+def _in_use_by(events: list[AssetEvent], asset: Asset, day: dt.date, basis: str) -> bool:
+    if asset.split_on is not None and asset.split_on > day:
+        return False  # not yet a separate part
+    if any(e.event_type == "opening_balance" and e.basis == basis and e.occurred_on <= day for e in events):
         return True
     since = asset.available_for_use_on or asset.put_to_use_on
     return since is not None and since <= day
@@ -42,6 +51,7 @@ def _in_use_by(events: list[AssetEvent], asset: Asset, day: dt.date) -> bool:
 def rows_for(db: Session, entity_id: int, fy_start_year: int) -> tuple[list[ReviewRow], dt.date, dt.date]:
     """Every asset whose basis is due for review for that year: in use by the year end and still held at it."""
     entity = get_entity(db, entity_id)
+    chosen = review_basis(entity.framework)
     start, end = fy_bounds(fy_start_year, entity.financial_year_start_month)
     reviews = {r.asset_id: r for r in db.scalars(select(BasisReview).where(
         BasisReview.entity_id == entity_id, BasisReview.fy_start_year == fy_start_year).order_by(BasisReview.id))}
@@ -49,13 +59,13 @@ def rows_for(db: Session, entity_id: int, fy_start_year: int) -> tuple[list[Revi
         AssetBasisRevision.entity_id == entity_id, AssetBasisRevision.kind == "estimate",
         AssetBasisRevision.effective_from >= start, AssetBasisRevision.effective_from <= end)))
     stmt = (select(Asset, AssetBasis).join(AssetBasis, AssetBasis.asset_id == Asset.id)
-            .where(Asset.entity_id == entity_id, AssetBasis.basis == BASIS, AssetBasis.method != "not_depreciated")
+            .where(Asset.entity_id == entity_id, AssetBasis.basis == chosen, AssetBasis.method != "not_depreciated")
             .order_by(Asset.code))
     out = []
     for asset, basis in db.execute(stmt):
         if asset.disposed_on is not None and asset.disposed_on <= end:
             continue
-        if not _in_use_by(effective_events(db, asset.id), asset, end):
+        if not _in_use_by(effective_events(db, asset.id), asset, end, chosen):
             continue
         out.append(ReviewRow(asset, basis, reviews.get(asset.id), basis.id in changed))
     return out, start, end
@@ -71,7 +81,7 @@ def sync_year(db: Session, entity_id: int, fy_start_year: int, user_id: int | No
             db, entity_id=entity_id, finding_type=F_MISSING, severity="defect", subject_table=table, subject_id=entity_id,
             user_id=user_id,
             message=(f"No yearly review of useful life, residual value and method is recorded for {label} for {len(pending)} "
-                     f"asset(s): {', '.join(pending)} (Ind AS 16 paras 51 and 61)."),
+                     f"asset(s): {', '.join(pending)} (Ind AS 16 paras 51 and 61; AS 10 for an AS company)."),
             details={"financial_year": label, "assets": pending})
     else:
         findings.resolve_finding(db, entity_id=entity_id, finding_type=F_MISSING, subject_table=table, subject_id=entity_id)

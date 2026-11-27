@@ -9,14 +9,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.cwip import report_out as cwip_out
-from app.api.deps import current_user
+from app.api.deps import current_user, writer
 from app.db import get_db
 from app.engines.book_depreciation import fy_bounds, fy_label
 from app.errors import ServiceError
 from app.models import AppUser, AssetClass, ReconRun
 from app.schemas_caro import ReconciliationFactOut
 from app.schemas_property import ScheduleIiiTitleRow
-from app.schemas_schedule_iii import PpeNoteOut, ScheduleIiiOut, TitleDisclosureOut
+from app.schemas_schedule_iii import ComparativeIn, ComparativeOut, PpeNoteOut, ScheduleIiiOut, TitleDisclosureOut
 from app.services import schedule_iii, titles
 from app.services.assets import get_entity
 from app.services.caro import default_basis
@@ -61,6 +61,12 @@ def schedule_iii_note(entity_id: int, fy_start_year: FyYear, db: Db, _: User, ba
         if count:
             points.append(f"{count} asset(s) are left out of the {fy_label(year, month)} totals.")
     points += note.problems
+    if note.typed_in:
+        points.append(f"The {fy_label(fy_start_year - 1, month)} figures for class(es) {', '.join(note.typed_in)} were typed in, "
+                      "not worked out by the app. It has checked only that they add up and carry into this year.")
+    if note.typed_ignored:
+        points.append(f"Typed-in figures for class(es) {', '.join(note.typed_ignored)} are not used, because the app now works "
+                      "that year out in full.")
     if run is None:
         points.append("The register has not been reconciled to the Trial Balance for this year on this basis.")
     elif run.status != "clean":
@@ -85,3 +91,15 @@ def schedule_iii_note(entity_id: int, fy_start_year: FyYear, db: Db, _: User, ba
         basis=chosen, statements_basis=statements_basis, framework=entity.framework, open_points=points,
         ppe_note=PpeNoteOut.model_validate(note), cwip=cwip, cwip_previous=cwip_previous, title_deeds=deeds,
         reconciliation=ReconciliationFactOut.model_validate(run) if run else None)
+
+
+@router.get("/comparatives", response_model=list[ComparativeOut])
+def list_comparatives(entity_id: int, fy_start_year: FyYear, basis: BasisName, db: Db, _: User) -> list:
+    """Typed-in figures for one year (the year they are for) and basis."""
+    get_entity(db, entity_id)
+    return schedule_iii.comparatives(db, entity_id, fy_start_year, basis)
+
+
+@router.post("/comparatives", response_model=ComparativeOut, status_code=201)
+def record_comparative(body: ComparativeIn, db: Db, user: Annotated[AppUser, Depends(writer)]):
+    return schedule_iii.record_comparative(db, user.id, **body.model_dump())
