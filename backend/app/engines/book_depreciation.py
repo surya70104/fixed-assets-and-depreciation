@@ -29,6 +29,9 @@ Conventions (each is a judgement call; see docs/BOOK_DEPRECIATION_CONVENTIONS.md
 * Reversals of impairment, and the revaluation reserve / profit-and-loss entries, are not modelled.
 * Freehold land ('not_depreciated'): no useful life and no charge, ever. It can still be added to, revalued, impaired and
   sold; those change its carrying amount exactly as above, with nothing to spread over a life.
+* Change in estimate (useful life, residual value or method): from its date (included) the carrying amount, less the new
+  residual, is depreciated by the new method over what is left of the new TOTAL life, counted from when depreciation began.
+  The carrying amount does not move and earlier days and years keep the old figures.
 * Transfer is not modelled; the caller reports it as a warning.
 """
 from __future__ import annotations
@@ -80,10 +83,13 @@ class Disposal:
 
 @dataclass(frozen=True)
 class ValueEvent:
-    kind: Literal["revalue", "impair"]
+    kind: Literal["revalue", "impair", "estimate"]
     on: dt.date
-    amount: Decimal  # revalue: the new carrying amount; impair: the loss
+    amount: Decimal = ZERO  # revalue: the new carrying amount; impair: the loss; estimate: not used
     event_id: int | None = None
+    new_method: str | None = None  # estimate only: the values that apply from `on`
+    new_life: Decimal | None = None
+    new_residual: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -202,7 +208,7 @@ def _wdv_rate(cost: Decimal, residual: Decimal, life: Decimal) -> Decimal:
 
 
 def _word(kind: str) -> str:
-    return "revaluation" if kind == "revalue" else "impairment"
+    return {"revalue": "revaluation", "impair": "impairment", "estimate": "change in estimate"}[kind]
 
 
 def _validate(spec: BasisSpec, asset: AssetBookInput, start_month: int) -> None:
@@ -251,7 +257,8 @@ def compute_book_schedule(
     """
     _validate(spec, asset, fy_start_month)
     land = spec.method == "not_depreciated"
-    life = spec.useful_life_years
+    # the values in force; a change in estimate replaces them from its date
+    method, life, residual = spec.method, spec.useful_life_years, spec.residual
     assert land or life is not None
     first_dates = [d for d in (asset.opening and asset.opening.on, asset.acquisition and asset.acquisition.on,
                                *(i.on for i in asset.improvements)) if d]
@@ -284,9 +291,9 @@ def compute_book_schedule(
         main_cost = cost
         if land:
             return _Slice("main", cost, accumulated, ZERO, depr_start, ZERO, None)
-        floor = min(spec.residual, cost)
-        if spec.method == "written_down":
-            wdv_rate = _wdv_rate(cost, spec.residual, life)
+        floor = min(residual, cost)
+        if method == "written_down":
+            wdv_rate = _wdv_rate(cost, residual, life)
             annual = ZERO
         else:
             annual = (cost - floor) / life
@@ -295,7 +302,7 @@ def compute_book_schedule(
     def new_improvement(item: Capitalisation) -> _Slice:
         if land:
             return _Slice("improvement", item.amount, ZERO, ZERO, item.on, ZERO, None)
-        if spec.method == "written_down":
+        if method == "written_down":
             return _Slice("improvement", item.amount, ZERO, ZERO, item.on, ZERO, wdv_rate)
         if main_start is None and asset.acquisition is None:
             raise EngineError("An improvement on a cut-over asset needs a start date (basis start_on or the asset's put-to-use date)")
@@ -342,7 +349,7 @@ def compute_book_schedule(
                 if days == 0:
                     continue
                 fraction = Decimal(days) / Decimal(year_days)
-                if spec.method == "straight_line":
+                if method == "straight_line":
                     raw = s.annual * fraction
                 else:
                     raw = (s.rate or ZERO) * start_carrying[id(s)] * fraction
@@ -357,7 +364,9 @@ def compute_book_schedule(
         if asset.acquisition and fy_start <= asset.acquisition.on <= fy_end:
             timeline.append((asset.acquisition.on, 0, 0, asset.acquisition))
         timeline += [(i.on, 0, 1, i) for i in asset.improvements if fy_start <= i.on <= fy_end]
-        timeline += [(e.on, 1, e.event_id or 0, e) for e in asset.value_events if fy_start <= e.on <= fy_end]
+        # on the same day a change in estimate comes before a revaluation or impairment
+        timeline += [(e.on, 1, -1 if e.kind == "estimate" else e.event_id or 0, e)
+                     for e in asset.value_events if fy_start <= e.on <= fy_end]
         cursor = fy_start
         for _on, group, _order, entry in sorted(timeline, key=lambda t: t[:3]):
             if group == 0:
@@ -379,6 +388,14 @@ def compute_book_schedule(
             if event.on > cursor:
                 charge_days(cursor, event.on - dt.timedelta(days=1))
                 cursor = event.on
+            if event.kind == "estimate":
+                if land:
+                    raise EngineError("Freehold land is not depreciated, so it has no estimate to change")
+                method, life, residual = event.new_method, event.new_life, event.new_residual
+                if life is None or life <= ZERO or residual is None or residual < ZERO:
+                    raise EngineError(f"The change in estimate dated {event.on} needs a useful life and a residual value")
+                if method == "written_down" and residual <= ZERO:
+                    raise EngineError("The written down value method needs a residual value above zero")
             remaining = ZERO if land else life - life_elapsed(main_start, event.on)
             if not land and remaining <= ZERO:
                 raise EngineError(f"The {word} dated {event.on} falls after the end of the useful life ({life} years from "
@@ -386,9 +403,11 @@ def compute_book_schedule(
             gross = sum((s.cost for s in slices), ZERO)
             accumulated = sum((s.accumulated for s in slices), ZERO)
             carrying = gross - accumulated
-            if event.amount <= ZERO:
+            if event.kind != "estimate" and event.amount <= ZERO:
                 raise EngineError(f"The {word} dated {event.on} needs an amount above zero")
-            if event.kind == "revalue":
+            if event.kind == "estimate":  # the carrying amount stays; only what happens next changes
+                new_cost, new_accumulated = gross, accumulated
+            elif event.kind == "revalue":
                 new_cost, new_accumulated = event.amount, ZERO
                 change = event.amount - carrying
                 revalued += change
@@ -401,17 +420,18 @@ def compute_book_schedule(
                 new_cost, new_accumulated = gross, accumulated + event.amount
                 change = -event.amount
                 impaired += event.amount
-            changes.append((event.event_id, event.kind, change))
+            if event.kind != "estimate":
+                changes.append((event.event_id, event.kind, change))
 
             after = new_cost - new_accumulated
-            floor = ZERO if land else min(spec.residual, after)
+            floor = ZERO if land else min(residual, after)
             annual, rate = ZERO, None
             if land:
                 pass
-            elif spec.method == "straight_line":
+            elif method == "straight_line":
                 annual = (after - floor) / remaining
             else:
-                rate = _wdv_rate(after, spec.residual, remaining) if after > spec.residual > ZERO else ZERO
+                rate = _wdv_rate(after, residual, remaining) if after > residual > ZERO else ZERO
                 wdv_rate = rate
             rebuilt = _Slice("main", new_cost, new_accumulated, floor, event.on, annual, rate)
             slices = [rebuilt]

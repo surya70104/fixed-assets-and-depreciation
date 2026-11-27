@@ -5,7 +5,8 @@ import { CATEGORY_LABEL, COMPONENT_LABEL, fmtDate, humanise } from "../format";
 import { useAsync } from "../hooks";
 import { cleanAmount, isValidAmount } from "../money";
 import { useSession } from "../session";
-import type { Asset, AssetEvent, Basis } from "../types";
+import type { Asset, AssetEvent } from "../types";
+import BasisRow from "./BasisRow";
 import ComponentPanel from "./ComponentPanel";
 import TitleDeedPanel from "./TitleDeedPanel";
 import ValueEffects from "./ValueEffects";
@@ -21,12 +22,6 @@ const EVENT_TYPES = [
   { value: "opening_balance", label: "Opening balance (cut-over)" },
 ];
 
-const LIFE_SOURCE_LABEL: Record<string, string> = {
-  schedule_ii_standard: "Schedule II standard life",
-  custom: "Custom life",
-  regulator_notified: "Regulator-notified life",
-};
-
 const DATE_FIELDS: { key: keyof Asset; label: string }[] = [
   { key: "acquired_on", label: "Acquired on" },
   { key: "available_for_use_on", label: "Available for use (books)" },
@@ -40,6 +35,7 @@ export default function AssetDetail({ assetId, onChanged }: { assetId: number; o
   const events = useAsync(() => api.events(assetId), [assetId]);
   const open = useAsync(() => (entityId ? api.findings(entityId, { status: "open" }) : Promise.resolve([])), [entityId, assetId]);
   const classes = useAsync(() => (entityId ? api.classes(entityId) : Promise.resolve([])), [entityId]);
+  const revisions = useAsync(() => api.basisRevisions(assetId), [assetId]);
   const [recording, setRecording] = useState(false);
   const [revision, setRevision] = useState(0); // an event can change the component answer without changing the asset row
   const [correcting, setCorrecting] = useState<AssetEvent | null>(null);
@@ -50,6 +46,7 @@ export default function AssetDetail({ assetId, onChanged }: { assetId: number; o
     asset.reload();
     events.reload();
     open.reload();
+    revisions.reload();
     onChanged();
   }
 
@@ -99,7 +96,7 @@ export default function AssetDetail({ assetId, onChanged }: { assetId: number; o
       {!a.is_component && classes.data?.find((c) => c.id === a.asset_class_id)?.is_immovable && <TitleDeedPanel asset={a} onChanged={refresh} />}
 
       <Section title="Books bases">
-        {a.bases.length === 0 ? <p className="muted">No basis recorded.</p> : a.bases.map((b) => <BasisRow key={b.id} asset={a} basis={b} canEdit={canWrite} onSaved={refresh} />)}
+        {a.bases.length === 0 ? <p className="muted">No basis recorded.</p> : a.bases.map((b) => <BasisRow key={b.id} asset={a} basis={b} revisions={(revisions.data ?? []).filter((r) => r.basis === b.basis)} canEdit={canWrite} onSaved={refresh} />)}
       </Section>
 
       {rederived && (
@@ -115,7 +112,7 @@ export default function AssetDetail({ assetId, onChanged }: { assetId: number; o
         </Banner>
       )}
 
-      {(events.data ?? []).some((e) => e.is_effective && (e.event_type === "revalue" || e.event_type === "impair")) && (
+      {((revisions.data ?? []).length > 0 || (events.data ?? []).some((e) => e.is_effective && (e.event_type === "revalue" || e.event_type === "impair"))) && (
         <ValueEffects key={`values-${revision}`} assetId={a.id} />
       )}
 
@@ -150,71 +147,6 @@ export default function AssetDetail({ assetId, onChanged }: { assetId: number; o
           </div>
         )}
       </Section>
-    </div>
-  );
-}
-
-// ------------------------------------------------------------------------------------------------ bases ----------
-function BasisRow({ asset, basis, canEdit, onSaved }: { asset: Asset; basis: Basis; canEdit: boolean; onSaved: () => void }) {
-  const [editing, setEditing] = useState(false);
-  const [life, setLife] = useState(basis.useful_life_years ? String(Number(basis.useful_life_years)) : "");
-  const [residual, setResidual] = useState(basis.residual);
-  const [lifeJust, setLifeJust] = useState(basis.life_justification ?? "");
-  const [residualJust, setResidualJust] = useState(basis.residual_justification ?? "");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  async function save(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      await api.putBasis(asset.id, basis.basis, {
-        basis: basis.basis, method: basis.method, useful_life_years: life.trim() || null, residual: cleanAmount(residual),
-        life_justification: lifeJust.trim() || null, residual_justification: residualJust.trim() || null, start_on: basis.start_on,
-      });
-      setEditing(false);
-      onSaved();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (basis.method === "not_depreciated") {
-    return (
-      <div className="basis-row">
-        <div className="row wrap"><strong>{basis.basis === "schedule_ii" ? "Schedule II" : "Ind AS 16"}</strong><span>Not depreciated (freehold land)</span></div>
-      </div>
-    );
-  }
-
-  return (
-    <div className="basis-row">
-      <div className="row wrap">
-        <strong>{basis.basis === "schedule_ii" ? "Schedule II" : "Ind AS 16"}</strong>
-        <span>{humanise(basis.method)}</span>
-        <span>{basis.useful_life_years ? `${Number(basis.useful_life_years)} years` : "no life"}</span>
-        <span>residual <Money value={basis.residual} /></span>
-        <Badge tone={basis.life_source === "schedule_ii_standard" ? "ok" : "info"} title="Where the life comes from">{LIFE_SOURCE_LABEL[basis.life_source] ?? humanise(basis.life_source)}</Badge>
-        {canEdit && !editing && <button type="button" className="link" onClick={() => setEditing(true)} aria-label={`Edit ${basis.basis} basis`}>Edit</button>}
-      </div>
-      {(basis.life_justification || basis.residual_justification) && (
-        <p className="small muted">{basis.life_justification && <>Life: {basis.life_justification}. </>}{basis.residual_justification && <>Residual: {basis.residual_justification}.</>}</p>
-      )}
-      {editing && (
-        <form onSubmit={save} className="stack inset" aria-label="Edit basis">
-          <div className="grid2">
-            <Field label="Useful life (years)"><input value={life} onChange={(e) => setLife(e.target.value)} /></Field>
-            <Field label="Residual value (INR)" error={isValidAmount(residual) ? undefined : "Enter an amount"}><input value={residual} onChange={(e) => setResidual(e.target.value)} /></Field>
-          </div>
-          <Field label="Life justification"><textarea rows={2} value={lifeJust} onChange={(e) => setLifeJust(e.target.value)} /></Field>
-          <Field label="Residual justification"><textarea rows={2} value={residualJust} onChange={(e) => setResidualJust(e.target.value)} /></Field>
-          {error && <Banner tone="bad">{error}</Banner>}
-          <div className="row end"><button type="button" onClick={() => setEditing(false)}>Cancel</button><button type="submit" className="primary" disabled={busy || !isValidAmount(residual)}>Save basis</button></div>
-        </form>
-      )}
     </div>
   );
 }

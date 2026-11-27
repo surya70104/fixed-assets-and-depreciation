@@ -6,6 +6,7 @@ import type {
   Programme, Treatment, VerificationHistoryEntry, VerificationRecord, VerificationReport,
   AssetBook, RevaluationReport, TitleDeed, TitleDeedReport,
   CwipEvent, CwipReport,
+  BasisReviewReport, BasisRevision,
 } from "./types";
 
 export class ApiError extends Error {
@@ -129,6 +130,12 @@ export const api = {
   cwipEvents: (id: number) => get<CwipEvent[]>(`/api/cwip/${id}/events`),
   recordCwipEvent: (id: number, body: Record<string, unknown>) => request<CwipEvent>("POST", `/api/cwip/${id}/events`, body),
   correctCwipEvent: (eventId: number, body: Record<string, unknown>) => request<CwipEvent>("POST", `/api/cwip-events/${eventId}/correct`, body),
+
+  basisRevisions: (assetId: number) => get<BasisRevision[]>(`/api/assets/${assetId}/basis-revisions`),
+  basisReviews: (entityId: number, fy: number) => get<BasisReviewReport>("/api/basis-reviews", { entity_id: entityId, fy_start_year: fy }),
+  recordBasisReview: (body: Record<string, unknown>) => request<BasisReviewReport>("POST", "/api/basis-reviews", body),
+  recheckBasisReviews: (entityId: number, fy: number) =>
+    request<BasisReviewReport>("POST", `/api/basis-reviews/recheck${qs({ entity_id: entityId, fy_start_year: fy })}`),
 
   bookDepreciation: (entityId: number, fy: number) =>
     get<EntityBook & { rows: BookRow[] }>("/api/book-depreciation", { entity_id: entityId, fy_start_year: fy }),

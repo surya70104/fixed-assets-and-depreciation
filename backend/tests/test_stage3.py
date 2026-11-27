@@ -48,6 +48,10 @@ def basis_body(life="15", **over):
     return {"basis": "schedule_ii", "method": "straight_line", "useful_life_years": life, "residual": "0.00"} | over
 
 
+# Since the basis-history fix, changing the life or residual of an asset that is in use must say what kind of change it is.
+FIX = {"change_type": "correction", "change_reason": "Keyed wrongly when the asset was registered"}
+
+
 def findings(w, **params):
     return w.get("/api/findings", params={"entity_id": w.eid, **params}).json()
 
@@ -221,7 +225,7 @@ class TestNonStandardLifeFinding:
 
     def test_going_back_to_standard_resolves_and_life_source_follows(self, w):
         asset = new_asset(w, bases=[basis_body("12")]).json()
-        back = w.put(f"/api/assets/{asset['id']}/bases/schedule_ii", basis_body("15")).json()
+        back = w.put(f"/api/assets/{asset['id']}/bases/schedule_ii", basis_body("15", **FIX)).json()
         assert back["life_source"] == "schedule_ii_standard" and findings(w, status="open") == []
 
     def test_the_same_problem_is_never_open_twice_but_can_return(self, w):
@@ -230,7 +234,7 @@ class TestNonStandardLifeFinding:
         w.put(url, basis_body("12"))
         assert len(findings(w, status="open")) == 1  # saving the same defect again does not duplicate it
         w.put(url, basis_body("12", life_justification="ok"))
-        w.put(url, basis_body("11"))  # the justification was removed again by this save
+        w.put(url, basis_body("11", **FIX))  # the justification was removed again by this save
         both = findings(w)
         assert [f["status"] for f in both] == ["resolved", "open"]
 
@@ -238,10 +242,10 @@ class TestNonStandardLifeFinding:
         asset = new_asset(w, bases=[basis_body("15", residual="50000.00")]).json()  # exactly 5% of 10,00,000
         assert asset["open_findings"] == 0
         url = f"/api/assets/{asset['id']}/bases/schedule_ii"
-        w.put(url, basis_body("15", residual="50000.01"))
+        w.put(url, basis_body("15", residual="50000.01", **FIX))
         f = findings(w, status="open")
         assert [x["finding_type"] for x in f] == ["RESIDUAL_ABOVE_LIMIT_NO_JUSTIFICATION"]
-        w.put(url, basis_body("15", residual="150000.00", residual_justification="Scrap value quote from dealer"))
+        w.put(url, basis_body("15", residual="150000.00", residual_justification="Scrap value quote from dealer", **FIX))
         assert findings(w, status="open") == []
 
     def test_intangibles_and_rou_are_not_tested_against_schedule_ii_lives(self, w):

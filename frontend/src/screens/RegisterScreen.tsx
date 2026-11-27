@@ -11,8 +11,9 @@ import AssetForm from "./AssetForm";
 import ClassForm from "./ClassForm";
 import ComponentThresholds from "./ComponentThresholds";
 import ValueAndTitles from "./ValueAndTitles";
+import YearlyReview from "./YearlyReview";
 
-type DrawerState = null | { kind: "values" } | { kind: "thresholds" } | { kind: "class" } | { kind: "asset" } | { kind: "detail"; assetId: number };
+type DrawerState = null | { kind: "review" } | { kind: "values" } | { kind: "thresholds" } | { kind: "class" } | { kind: "asset" } | { kind: "detail"; assetId: number };
 
 interface Cells {
   sch?: BookRow;
@@ -107,6 +108,7 @@ export default function RegisterScreen() {
           <label className="check"><input type="checkbox" checked={grouped} onChange={(e) => setGrouped(e.target.checked)} /> Group by class</label>
         </div>
         <div className="row">
+          <button type="button" onClick={() => setDrawer({ kind: "review" })} disabled={!entityId}>Yearly review</button>
           <button type="button" onClick={() => setDrawer({ kind: "values" })} disabled={!entityId}>Revaluation &amp; title deeds</button>
           <button type="button" onClick={() => setDrawer({ kind: "thresholds" })} disabled={!entityId}>Component thresholds</button>
           <button type="button" onClick={() => setDrawer({ kind: "class" })} disabled={!canWrite || !entityId} title={canWrite ? undefined : "Your role is read only"}>+ Asset class</button>
@@ -161,6 +163,11 @@ export default function RegisterScreen() {
         </>
       )}
 
+      {drawer?.kind === "review" && (
+        <Drawer title="Yearly review of life, residual value and method" onClose={() => setDrawer(null)} wide>
+          <YearlyReview onChanged={reloadAll} />
+        </Drawer>
+      )}
       {drawer?.kind === "values" && (
         <Drawer title="Revaluation and title deeds" onClose={() => setDrawer(null)} wide>
           <ValueAndTitles classes={classes.data ?? []} onChanged={reloadAll} />

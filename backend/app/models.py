@@ -796,3 +796,59 @@ class CwipEvent(Base):
     created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     version: Mapped[int] = mapped_column(Integer, server_default="1", server_onupdate=FetchedValue())
+
+
+class AssetBasisRevision(Base):
+    """One change to how an asset in use is depreciated, with the values before and after. Append-only."""
+
+    __tablename__ = "asset_basis_revision"
+    __mapper_args__ = {"eager_defaults": True}
+    __table_args__ = (
+        ForeignKeyConstraint(["asset_id", "entity_id"], ["asset.id", "asset.entity_id"], name="fk_asset_basis_revision_asset_entity"),
+        CheckConstraint("kind IN ('estimate', 'correction')", name="kind"),
+        CheckConstraint("(kind = 'estimate') = (effective_from IS NOT NULL)", name="date_for_estimate"),
+        CheckConstraint("length(trim(reason)) > 0", name="reason"),
+        Index("ix_asset_basis_revision_basis", "asset_basis_id"),
+    )
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"))
+    asset_id: Mapped[int] = mapped_column(BigInteger)
+    asset_basis_id: Mapped[int] = mapped_column(ForeignKey("asset_basis.id"))
+    kind: Mapped[str] = mapped_column(String(12))  # estimate (prospective) | correction (a mistake)
+    effective_from: Mapped[dt.date | None] = mapped_column(Date)
+    previous_method: Mapped[str] = mapped_column(String(20))
+    previous_useful_life_years: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
+    previous_residual: Mapped[Decimal] = mapped_column(Money)
+    previous_start_on: Mapped[dt.date | None] = mapped_column(Date)
+    method: Mapped[str] = mapped_column(String(20))
+    useful_life_years: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
+    residual: Mapped[Decimal] = mapped_column(Money)
+    start_on: Mapped[dt.date | None] = mapped_column(Date)
+    reason: Mapped[str] = mapped_column(Text)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    version: Mapped[int] = mapped_column(Integer, server_default="1", server_onupdate=FetchedValue())
+
+
+class BasisReview(Base):
+    """The yearly review of useful life, residual value and method for one asset and year. Append-only."""
+
+    __tablename__ = "basis_review"
+    __mapper_args__ = {"eager_defaults": True}
+    __table_args__ = (
+        ForeignKeyConstraint(["asset_id", "entity_id"], ["asset.id", "asset.entity_id"], name="fk_basis_review_asset_entity"),
+        CheckConstraint("length(trim(reviewed_by)) > 0 AND length(trim(note)) > 0", name="who_and_what"),
+        Index("ix_basis_review_year", "entity_id", "fy_start_year"),
+    )
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"))
+    asset_id: Mapped[int] = mapped_column(BigInteger)
+    fy_start_year: Mapped[int] = mapped_column(SmallInteger)
+    reviewed_on: Mapped[dt.date] = mapped_column(Date)
+    reviewed_by: Mapped[str] = mapped_column(String(200))
+    note: Mapped[str] = mapped_column(Text)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    version: Mapped[int] = mapped_column(Integer, server_default="1", server_onupdate=FetchedValue())

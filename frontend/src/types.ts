@@ -431,3 +431,14 @@ export interface CwipEvent {
   correction_reason: string | null; is_effective: boolean; superseded_by_event_id: number | null;
 }
 
+export interface BasisRevision {
+  id: number; basis: BasisName; kind: "estimate" | "correction"; effective_from: string | null; previous_method: string;
+  previous_useful_life_years: string | null; previous_residual: string; method: string; useful_life_years: string | null; residual: string; reason: string;
+}
+
+export interface BasisReviewReport {
+  fy_start_year: number; year_start: string; year_end: string; year_has_ended: boolean; due: number; pending: number;
+  rows: { asset_id: number; asset_code: string; description: string; method: string; useful_life_years: string | null; residual: string;
+    changed_in_year: boolean; reviewed_on: string | null; reviewed_by: string | null; note: string | null }[];
+}
+

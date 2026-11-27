@@ -11,11 +11,11 @@ from sqlalchemy.orm import Session
 
 from app import findings
 from app.errors import ServiceError, not_found
-from app.models import Asset, AssetBasis, AssetClass, Entity
+from app.models import Asset, AssetBasis, AssetBasisRevision, AssetClass, Entity
 from app.rules import library as rules
 from app.rules.library import INCOME_TAX_BLOCK_RATES, SCHEDULE_II, RuleNotFoundError
-from app.services import components
-from app.services.events import EventData, post_event
+from app.services import basis_history, components
+from app.services.events import EventData, effective_events, post_event
 
 
 # ------------------------------------------------------------------------------------------------ helpers -----------
@@ -85,6 +85,9 @@ class BasisData:
     residual_justification: str | None = None
     start_on: dt.date | None = None
     life_source: str | None = None  # only "regulator_notified" is honoured; otherwise it is worked out
+    change_type: str | None = None  # 'estimate' or 'correction': needed to change method/life/residual of an asset in use
+    effective_from: dt.date | None = None  # estimate: the date the new estimate applies from
+    change_reason: str | None = None
 
 
 def upsert_basis(db: Session, user_id: int | None, asset: Asset, data: BasisData) -> AssetBasis:
@@ -99,6 +102,7 @@ def upsert_basis(db: Session, user_id: int | None, asset: Asset, data: BasisData
     elif data.method == "not_depreciated":
         raise ServiceError(422, "Only an asset in a freehold land class can be left undepreciated")
     basis = db.scalars(select(AssetBasis).where(AssetBasis.asset_id == asset.id, AssetBasis.basis == data.basis)).first()
+    revision = _plan_revision(db, user_id, asset, basis, data)
     if basis is None:
         basis = AssetBasis(entity_id=asset.entity_id, asset_id=asset.id, basis=data.basis, method=data.method, created_by=user_id)
         db.add(basis)
@@ -110,11 +114,82 @@ def upsert_basis(db: Session, user_id: int | None, asset: Asset, data: BasisData
     basis.start_on = data.start_on
     basis.life_source = "regulator_notified" if data.life_source == "regulator_notified" else "custom"
     _flush(db, "The basis could not be saved")
+    if revision is not None:
+        db.add(revision)
+        _flush(db, "The change could not be recorded")
+        _check_books_still_work(db, asset, basis, data)
     outcome = findings.evaluate_basis(db, asset, basis, user_id)
     basis.life_source = outcome["life_source"]
     db.flush()
     db.refresh(basis)
     return basis
+
+
+def _plan_revision(
+    db: Session, user_id: int | None, asset: Asset, basis: AssetBasis | None, data: BasisData,
+) -> AssetBasisRevision | None:
+    """Changing how an asset in use is depreciated must say what it is: a change in estimate (applies from a date; earlier
+    years stay) or the correction of a mistake (earlier years are recalculated). Returns the history row to keep."""
+    asked = data.change_type is not None or data.effective_from is not None or (data.change_reason or "").strip()
+    if basis is None:
+        if asked:
+            raise ServiceError(422, "A new basis is not a change: leave change_type, effective_from and change_reason empty")
+        return None
+    same = (basis.method == data.method and basis.residual == data.residual and basis.start_on == data.start_on
+            and basis.useful_life_years == data.useful_life_years)
+    if same:  # only the wording (justifications) changes: no figure can move
+        if asked:
+            raise ServiceError(422, "The method, life, residual and start date are unchanged, so there is no change to record")
+        return None
+    opening = next((e for e in effective_events(db, asset.id)
+                    if e.event_type == "opening_balance" and e.basis == basis.basis), None)
+    began = opening.occurred_on if opening else (basis.start_on or asset.available_for_use_on or asset.put_to_use_on)
+    if began is None:  # not in use yet: nothing has been depreciated, so nothing can be rewritten
+        if asked:
+            raise ServiceError(422, "The asset is not in use yet, so just save the new values")
+        return None
+    if data.change_type not in ("estimate", "correction"):
+        raise ServiceError(422, "This asset is already in use. Say whether this is a change in estimate (change_type "
+                                "'estimate', applies from a date, earlier years stay as they were) or the correction of a "
+                                "mistake (change_type 'correction', earlier years are recalculated)")
+    reason = (data.change_reason or "").strip()
+    if len(reason) < 10:
+        raise ServiceError(422, "Give the reason for the change, in at least 10 characters")
+    history = basis_history.timeline(db, basis)
+    if data.change_type == "estimate":
+        on = data.effective_from
+        if on is None:
+            raise ServiceError(422, "A change in estimate needs the date it applies from")
+        if data.start_on != basis.start_on:
+            raise ServiceError(422, "The depreciation start date is a fact, not an estimate: change it as a correction")
+        if on <= began:
+            raise ServiceError(422, f"The new estimate must apply from a date after {began}, when depreciation began. If the "
+                                    "value was wrong from the start, record it as a correction")
+        if history.last_effective_from and on <= history.last_effective_from:
+            raise ServiceError(422, f"A change in estimate already applies from {history.last_effective_from}: the next one "
+                                    "must be later (or correct that one)")
+        if on > dt.date.today():
+            raise ServiceError(422, "A change in estimate cannot be dated in the future")
+        if asset.disposed_on and on > asset.disposed_on:
+            raise ServiceError(422, f"The asset was disposed of on {asset.disposed_on}")
+    elif data.effective_from is not None:
+        raise ServiceError(422, "A correction has no effective date: it replaces the values that were wrong")
+    return AssetBasisRevision(
+        entity_id=asset.entity_id, asset_id=asset.id, asset_basis_id=basis.id, kind=data.change_type,
+        effective_from=data.effective_from, previous_method=basis.method, previous_useful_life_years=basis.useful_life_years,
+        previous_residual=basis.residual, previous_start_on=basis.start_on, method=data.method,
+        useful_life_years=data.useful_life_years, residual=data.residual, start_on=data.start_on, reason=reason,
+        created_by=user_id)
+
+
+def _check_books_still_work(db: Session, asset: Asset, basis: AssetBasis, data: BasisData) -> None:
+    """A change that would leave the books impossible to work out is refused (the whole save is rolled back)."""
+    from app.engines.book_depreciation import fy_year_of
+    from app.services.book_depreciation import compute_asset
+
+    month = get_entity(db, asset.entity_id).financial_year_start_month
+    dates = [e.occurred_on for e in effective_events(db, asset.id)] + [data.effective_from or dt.date.today(), dt.date.today()]
+    compute_asset(db, asset, fy_year_of(max(dates), month), basis=basis.basis)
 
 
 # ------------------------------------------------------------------------------------------------ assets -----------

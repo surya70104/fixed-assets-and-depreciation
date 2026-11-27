@@ -9,7 +9,7 @@ export default function ValueEffects({ assetId }: { assetId: number }) {
   const { fy } = useSession();
   const book = useAsync(() => api.assetBook(assetId, fy), [assetId, fy]);
   return (
-    <Section title={`Books figures after value changes, ${fyLabel(fy)}`}>
+    <Section title={`Books figures after changes, ${fyLabel(fy)}`}>
       <ErrorBanner error={book.error} />
       {!book.data ? (book.loading ? <Loading what="Working out the figures" /> : null) : (
         <div className="table-wrap">

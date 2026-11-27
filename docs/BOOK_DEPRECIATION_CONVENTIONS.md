@@ -25,3 +25,35 @@ makes where the law or the standards leave room. **Each one is a judgement call 
 * Convention 3: for the Ind AS basis, is "available for use" always the commission date, or can it differ by asset?
 * Convention 1 and 2: confirm inclusive counting of the first and last day.
 * Convention 8: is a whole-year multiplier acceptable, or must shifts be tracked per period?
+
+## Changing useful life, residual value or method
+Sources: Ind AS 16 paragraphs 51 and 61, with Ind AS 8 on changes in estimates and errors (AS 10 likewise). **A CA should
+confirm the treatment.** Until this fix, an edit recalculated every year, including past ones.
+
+* For an asset **not yet in use**, values are simply saved. Changing only a justification never moves a figure.
+* For an asset **in use**, a change to method, life, residual or start date must be one of:
+  * **Change in estimate**, from a date: earlier days and years stay exactly as they were. From that date the carrying amount,
+    less the new residual, is depreciated by the new method over what is left of the new **total** life (counted from when
+    depreciation began). It must be later than the start and than any earlier change, and not in the future.
+  * **Correction of a mistake**: it replaces the values that were latest at the time, so the years those covered are
+    recalculated. The app does **not** produce a prior-period restatement; whether one is needed is a judgement.
+* Every such change is kept with the old and new values and a reason, and cannot be edited. A change that would leave the
+  books impossible to work out is refused.
+* The app does not know which years are signed off, so it cannot stop an estimate being dated into one.
+* Reconciliation runs already stored keep their figures. Income-tax blocks do not use these values.
+* **Edits made before this fix cannot be classified.** They still apply from the start; the audit log holds the old values.
+
+## Yearly review
+* Due for each asset with an **Ind AS** basis that is in use by the year end and still held at it (parts included; freehold
+  land excluded). A person records who reviewed, when, and what was concluded. The app does not perform the review.
+* If a year has ended with assets unreviewed, **Re-check findings** raises `BASIS_REVIEW_MISSING`.
+* Assets that have only a Schedule II basis are not listed.
+
+## Tax provisions held as text but not calculated
+Section 33(5) (apportionment on succession, amalgamation or demerger), 33(6) (capital expenditure on a leased building) and
+33(11) (carry-forward of unabsorbed depreciation) are in the rule library as citations only.
+* 33(6): such expenditure can be registered as an ordinary asset in a building block; the app does not identify it.
+* 33(5) and 33(11) are **not calculated**: the first needs the other party and an agreed apportionment, the second needs the
+  company's taxable profits, which this module does not hold. **Confirm with a CA or the project owner whether this module
+  must calculate them.**
+

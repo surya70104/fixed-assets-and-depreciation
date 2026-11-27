@@ -64,6 +64,11 @@ class BasisIn(BaseModel):
     start_on: dt.date | None = None
     life_source: Literal["regulator_notified"] | None = Field(
         default=None, description="Only set when a regulator or the Central Government notified the life (Schedule II Part B)")
+    change_type: Literal["estimate", "correction"] | None = Field(
+        default=None, description="Required to change method, life, residual or start date of an asset that is in use. "
+        "'estimate' applies from effective_from and leaves earlier years alone; 'correction' recalculates earlier years")
+    effective_from: dt.date | None = Field(default=None, description="estimate only")
+    change_reason: str | None = None
 
 
 class BasisOut(BaseModel):

@@ -22,6 +22,7 @@ from app.errors import ServiceError
 from app.models import Asset, AssetBasis, AssetClass, AssetEvent, Entity
 from app.rules import library as rules
 from app.rules.library import SCHEDULE_II, RuleNotFoundError
+from app.services import basis_history
 from app.services.assets import get_asset, get_entity
 from app.services.events import effective_events
 
@@ -96,9 +97,11 @@ def build_inputs(
 ) -> tuple[BasisSpec, AssetBookInput, Decimal]:
     warnings: list[str] = []
     multiplier = _shift_multiplier(db, asset, basis_row.basis, fy_year, month, warnings)
+    history = basis_history.timeline(db, basis_row)  # a later change in estimate must not rewrite earlier years
+    original = history.original
     spec = BasisSpec(
-        method=basis_row.method, useful_life_years=basis_row.useful_life_years, residual=basis_row.residual,
-        start_on=basis_row.start_on, shift_multiplier=multiplier,
+        method=original.method, useful_life_years=original.useful_life_years, residual=original.residual,
+        start_on=original.start_on, shift_multiplier=multiplier,
     )
 
     for event in events:
@@ -130,6 +133,12 @@ def build_inputs(
         warnings.append("NO_OPENING_FOR_BASIS")
         improvements, dispose, value_events = [], None, []
 
+    estimates = [ValueEvent("estimate", on, new_method=v.method, new_life=v.useful_life_years, new_residual=v.residual)
+                 for on, v in history.changes if not (opening and on < opening.on)
+                 and not (dispose and on > dispose.occurred_on)]
+    if other_openings and not openings and not acquire:
+        estimates = []
+
     in_service = None
     if commission:
         in_service = commission.available_for_use_on or commission.occurred_on
@@ -137,11 +146,11 @@ def build_inputs(
         opening=opening,
         acquisition=Capitalisation(acquire.occurred_on, acquire.amount, acquire.id) if acquire and not opening else None,
         in_service_on=in_service,
-        historic_start_on=basis_row.start_on or asset.available_for_use_on or asset.put_to_use_on,
+        historic_start_on=original.start_on or asset.available_for_use_on or asset.put_to_use_on,
         improvements=tuple(Capitalisation(i.occurred_on, i.amount, i.id) for i in improvements),
         disposal=Disposal(dispose.occurred_on, dispose.consideration) if dispose else None,
         warnings=tuple(warnings),
-        value_events=tuple(ValueEvent(v.event_type, v.occurred_on, v.amount, v.id) for v in value_events),
+        value_events=tuple(ValueEvent(v.event_type, v.occurred_on, v.amount, v.id) for v in value_events) + tuple(estimates),
     )
     return spec, asset_input, multiplier
 
@@ -166,8 +175,9 @@ def compute_asset(
             schedule = compute_book_schedule(spec, asset_input, to_fy_year=fy_start_year, fy_start_month=month)
         except EngineError as exc:
             raise ServiceError(422, f"Asset {asset.code!r}, basis {row.basis}: {exc}") from None
+        in_force = basis_history.timeline(db, row).in_force(schedule[-1].fy_end)  # what applied at that year's end
         results.append(BasisResult(
-            basis=row.basis, method=row.method, useful_life_years=row.useful_life_years, residual=row.residual,
+            basis=row.basis, method=in_force.method, useful_life_years=in_force.useful_life_years, residual=in_force.residual,
             shift_type=asset.shift_type, shift_multiplier=multiplier, line=schedule[-1],
             history=schedule if history else None,
         ))
