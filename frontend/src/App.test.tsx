@@ -15,19 +15,20 @@ beforeEach(() => localStorage.clear());
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("App frame", () => {
-  it("shows six tabs, the one not yet built marked Pass 2", async () => {
+  it("shows six tabs, none of them a placeholder", async () => {
     mockApi(routes);
     render(<App />);
     const tabs = within(await screen.findByRole("navigation", { name: "Screens" })).getAllByRole("button");
     expect(tabs).toHaveLength(6);
-    expect(tabs.filter((t) => /pass 2/i.test(t.textContent ?? ""))).toHaveLength(1);
+    expect(tabs.filter((t) => /pass 2/i.test(t.textContent ?? ""))).toHaveLength(0);
   });
 
-  it("explains a Pass 2 tab instead of showing a broken screen", async () => {
-    mockApi(routes);
+  it("opens Outputs and says which outputs are not built yet", async () => {
+    const m = mockApi(routes);
     render(<App />);
     await userEvent.click(await screen.findByRole("button", { name: /Outputs/ }));
-    expect(await screen.findByText(/Outputs is built in Pass 2/)).toBeInTheDocument();
+    expect(await screen.findByText(/deferred tax bridge are not built yet/)).toBeInTheDocument();
+    await waitFor(() => expect(m.callsTo("GET", "/api/caro-pack").length).toBeGreaterThan(0));
   });
 
   it("sends the chosen role and disables writing for the viewer", async () => {

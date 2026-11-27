@@ -40,8 +40,6 @@ ul { margin: 6px 0; padding-left: 20px; }
 .tab.active { color: var(--brand); background: var(--bg); border-color: var(--line); font-weight: 600; margin-bottom: -1px; }
 .tab-no { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: #e4e8ef; font-size: 11px; }
 .tab.active .tab-no { background: var(--brand); color: #fff; }
-.tab.pass2 { color: #98a2b3; }
-.pass-tag { font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; padding: 1px 6px; border-radius: 999px; background: #eceff4; color: var(--muted); }
 main { padding: 18px 20px 60px; max-width: 1500px; margin: 0 auto; }
 .stack { display: flex; flex-direction: column; gap: 14px; }
 .row { display: flex; align-items: center; gap: 8px; }

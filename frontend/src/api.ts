@@ -7,6 +7,7 @@ import type {
   AssetBook, RevaluationReport, TitleDeed, TitleDeedReport,
   CwipEvent, CwipReport,
   BasisReviewReport, BasisRevision,
+  CaroBenamiEntry, CaroPack, CaroStatus,
 } from "./types";
 
 export class ApiError extends Error {
@@ -136,6 +137,12 @@ export const api = {
   recordBasisReview: (body: Record<string, unknown>) => request<BasisReviewReport>("POST", "/api/basis-reviews", body),
   recheckBasisReviews: (entityId: number, fy: number) =>
     request<BasisReviewReport>("POST", `/api/basis-reviews/recheck${qs({ entity_id: entityId, fy_start_year: fy })}`),
+
+  caroPack: (entityId: number, fy: number, basis: BasisName | null) =>
+    get<CaroPack>("/api/caro-pack", { entity_id: entityId, fy_start_year: fy, basis }),
+  setCaroStatus: (entityId: number, body: { caro_status: CaroStatus; caro_basis: string | null }) =>
+    request<Entity>("PUT", `/api/entities/${entityId}/caro-status`, body),
+  recordBenami: (body: Record<string, unknown>) => request<CaroBenamiEntry>("POST", "/api/caro-benami", body),
 
   bookDepreciation: (entityId: number, fy: number) =>
     get<EntityBook & { rows: BookRow[] }>("/api/book-depreciation", { entity_id: entityId, fy_start_year: fy }),

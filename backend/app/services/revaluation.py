@@ -98,7 +98,8 @@ class RevaluationReport:
 def report(db: Session, entity_id: int, fy_start_year: int, basis: str) -> RevaluationReport:
     from app.services.book_depreciation import entity_schedule
 
-    get_entity(db, entity_id)
+    month = get_entity(db, entity_id).financial_year_start_month
+    start, end = fy_bounds(fy_start_year, month)
     rows, label = entity_schedule(db, entity_id, fy_start_year, basis=basis)
     classes = {c.id: c for c in db.scalars(select(AssetClass).where(AssetClass.entity_id == entity_id))}
     out: dict[int, ClassRevaluation] = {
@@ -109,6 +110,8 @@ def report(db: Session, entity_id: int, fy_start_year: int, basis: str) -> Reval
         asset = row.asset
         result = next((r for r in row.results if r.basis == basis), None)
         if row.error or result is None:
+            if (asset.acquired_on and asset.acquired_on > end) or (asset.disposed_on and asset.disposed_on < start):
+                continue  # not held in that year, so nothing is missing from its totals
             errors.append(f"{asset.code}: {row.error or f'no {basis} basis recorded'}")
             continue
         line, group = result.line, out[asset.asset_class_id]

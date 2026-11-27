@@ -26,10 +26,7 @@ FyYear = Annotated[int, Query(ge=1990, le=2200, description="2026 means financia
 BasisName = Literal["schedule_ii", "ind_as"]
 
 
-@router.get("/revaluation-report", response_model=RevaluationReportOut, tags=["Revaluation"])
-def revaluation_report(entity_id: int, fy_start_year: FyYear, basis: BasisName, db: Db, _: User) -> RevaluationReportOut:
-    """Revaluations of the year by asset class, tested against 10% of the class's opening AND closing net carrying value."""
-    r = revaluation.report(db, entity_id, fy_start_year, basis)
+def revaluation_out(r: revaluation.RevaluationReport) -> RevaluationReportOut:
     classes = [ClassRevaluationOut(
         asset_class_id=c.asset_class_id, class_code=c.class_code, class_name=c.class_name, category=c.category,
         revalued=[RevaluedAssetOut.model_validate(a) for a in c.revalued], opening_ncv=c.opening_ncv, closing_ncv=c.closing_ncv,
@@ -40,6 +37,12 @@ def revaluation_report(entity_id: int, fy_start_year: FyYear, basis: BasisName, 
     return RevaluationReportOut(
         fy_start_year=r.fy_start_year, fy_label=r.fy_label, basis=r.basis, revalued_during_year=any(c.revalued for c in r.classes),
         classes=classes, errors=r.errors)
+
+
+@router.get("/revaluation-report", response_model=RevaluationReportOut, tags=["Revaluation"])
+def revaluation_report(entity_id: int, fy_start_year: FyYear, basis: BasisName, db: Db, _: User) -> RevaluationReportOut:
+    """Revaluations of the year by asset class, tested against 10% of the class's opening AND closing net carrying value."""
+    return revaluation_out(revaluation.report(db, entity_id, fy_start_year, basis))
 
 
 @router.patch("/asset-classes/{class_id}", response_model=AssetClassOut, tags=["Title deeds"])
@@ -70,12 +73,8 @@ def title_deed_report(entity_id: int, fy_start_year: FyYear, basis: BasisName, d
         asset_id=p.asset.id, asset_code=p.asset.code, description=p.asset.description, class_code=p.class_code,
         gross_carrying_value=p.gross_carrying_value, value_note=p.value_note,
         answer=TitleDeedOut.model_validate(p.answer) if p.answer else None) for p in rows]
-    failures = [p for p in rows if p.answer is not None and p.answer.held_in_company_name is False]
-    caro = [CaroTitleRow(
-        asset_code=p.asset.code, description=p.answer.property_description, gross_carrying_value=p.gross_carrying_value,
-        held_in_name_of=p.answer.title_holder, related_party=titles.RELATED_LABEL[p.answer.related_party],
-        period_held=titles.period_held(p.answer.held_since, as_at),
-        reason=p.answer.reason + (f" In dispute: {p.answer.dispute_note}" if p.answer.in_dispute else "")) for p in failures]
+    failures = titles.not_in_company_name(rows)
+    caro = [CaroTitleRow(**row) for row in titles.caro_rows(rows, as_at)]
     schedule_iii = [ScheduleIiiTitleRow(
         asset_code=p.asset.code, bs_line_item=p.answer.bs_line_item, description=p.answer.property_description,
         gross_carrying_value=p.gross_carrying_value, held_in_name_of=p.answer.title_holder,

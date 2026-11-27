@@ -152,6 +152,20 @@ def period_held(since: dt.date, as_at: dt.date) -> str:
     return f"{since.isoformat()} to {as_at.isoformat()} ({years} years {rest} months)"
 
 
+def not_in_company_name(rows: list[PropertyRow]) -> list[PropertyRow]:
+    return [p for p in rows if p.answer is not None and p.answer.held_in_company_name is False]
+
+
+def caro_rows(rows: list[PropertyRow], as_at: dt.date) -> list[dict]:
+    """The CARO 3(i)(c) table: one row for each property not held in the company's name."""
+    return [{
+        "asset_code": p.asset.code, "description": p.answer.property_description,
+        "gross_carrying_value": p.gross_carrying_value, "held_in_name_of": p.answer.title_holder,
+        "related_party": RELATED_LABEL[p.answer.related_party], "period_held": period_held(p.answer.held_since, as_at),
+        "reason": p.answer.reason + (f" In dispute: {p.answer.dispute_note}" if p.answer.in_dispute else ""),
+    } for p in not_in_company_name(rows)]
+
+
 def _gross_value(db: Session, asset: Asset, fy_start_year: int, basis: str) -> tuple[Decimal, str | None]:
     """Gross carrying value at the year end on the chosen basis, parts included. Falls back to the recorded cost, and says so."""
     from app.services.book_depreciation import compute_asset

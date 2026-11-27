@@ -852,3 +852,35 @@ class BasisReview(Base):
     created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     version: Mapped[int] = mapped_column(Integer, server_default="1", server_onupdate=FetchedValue())
+
+
+class CaroBenami(Base):
+    """The company's representation on benami proceedings for one year (CARO 3(i)(e), the one limb nobody can compute).
+    Append-only: the latest row for the year counts."""
+
+    __tablename__ = "caro_benami"
+    __mapper_args__ = {"eager_defaults": True}
+    __table_args__ = (
+        CheckConstraint(
+            "(has_proceedings AND length(trim(coalesce(proceedings_details, ''))) > 0 "
+            "AND disclosed_in_financial_statements IS NOT NULL) "
+            "OR (NOT has_proceedings AND proceedings_details IS NULL AND disclosed_in_financial_statements IS NULL)",
+            name="answer_is_complete"),
+        CheckConstraint("length(trim(representation_reference)) > 0 AND length(trim(represented_by)) > 0",
+                        name="representation_attached"),
+        Index("ix_caro_benami_year", "entity_id", "fy_start_year"),
+    )
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"))
+    fy_start_year: Mapped[int] = mapped_column(SmallInteger)
+    has_proceedings: Mapped[bool] = mapped_column(Boolean)  # any initiated or pending against the company
+    proceedings_details: Mapped[str | None] = mapped_column(Text)
+    disclosed_in_financial_statements: Mapped[bool | None] = mapped_column(Boolean)
+    representation_reference: Mapped[str] = mapped_column(Text)  # which letter / document (the file itself is not stored)
+    represented_by: Mapped[str] = mapped_column(String(200))
+    represented_on: Mapped[dt.date] = mapped_column(Date)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    version: Mapped[int] = mapped_column(Integer, server_default="1", server_onupdate=FetchedValue())
+

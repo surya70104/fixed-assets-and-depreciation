@@ -442,3 +442,34 @@ export interface BasisReviewReport {
     changed_in_year: boolean; reviewed_on: string | null; reviewed_by: string | null; note: string | null }[];
 }
 
+export type CaroStatus = "applicable" | "exempt" | "not_assessed";
+export type LimbStatus = "information_missing" | "points_to_review" | "no_gaps_found";
+export interface CaroLimb { status: LimbStatus; missing: string[]; review: string[] }
+
+export interface CaroBenamiEntry {
+  id: number; fy_start_year: number; has_proceedings: boolean; proceedings_details: string | null;
+  disclosed_in_financial_statements: boolean | null; representation_reference: string; represented_by: string; represented_on: string;
+}
+
+export interface CaroPack {
+  entity_id: number; fy_start_year: number; year_start: string; year_end: string; as_at: string; year_has_ended: boolean;
+  basis: BasisName; caro_status: CaroStatus; caro_basis: string | null; blocked_reason: string | null;
+  proper_records: (CaroLimb & {
+    ppe_assets: number; ppe_with_gaps: number; intangible_assets: number; intangible_with_gaps: number;
+    gaps: { asset_id: number; asset_code: string; description: string; category: string; missing: string[] }[];
+    reconciliation: { id: number; status: string; differences_count: number; tb_snapshot_ref: string; created_at: string } | null;
+  }) | null;
+  physical_verification: (CaroLimb & {
+    programmes: { programme_id: number; name: string; cycle_start: string; cycle_end: string; cycle_months: number;
+      ppe: Record<string, number>; overdue: string[]; pending: string[] }[];
+    discrepancies: { programme: string; asset_code: string; kind: string; found_note: string; verified_on: string; materiality: string;
+      dealt_with: boolean; action_note: string | null; books_adjusted: boolean }[];
+  }) | null;
+  title_deeds: (CaroLimb & {
+    immovable_classes: number; properties: number; held_in_company_name: number; leased: number; unanswered: string[];
+    rows: TitleDeedReport["caro_rows"];
+  }) | null;
+  revaluation: (CaroLimb & { revalued_during_year: boolean; valuer_basis: string | null; report: RevaluationReport }) | null;
+  benami: (CaroLimb & { latest: CaroBenamiEntry | null; history_count: number }) | null;
+}
+

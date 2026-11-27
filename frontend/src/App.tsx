@@ -3,7 +3,7 @@ import Tabs, { type TabKey } from "./components/Tabs";
 import TopBar from "./components/TopBar";
 import BlocksScreen from "./screens/BlocksScreen";
 import CwipScreen from "./screens/CwipScreen";
-import Pass2Screen from "./screens/Pass2Screen";
+import OutputsScreen from "./screens/OutputsScreen";
 import ReconciliationScreen from "./screens/ReconciliationScreen";
 import RegisterScreen from "./screens/RegisterScreen";
 import VerificationScreen from "./screens/VerificationScreen";
@@ -22,7 +22,7 @@ function Screens() {
         {tab === "reconciliation" && <ReconciliationScreen />}
         {tab === "verification" && <VerificationScreen />}
         {tab === "cwip" && <CwipScreen />}
-        {tab === "outputs" && <Pass2Screen tab={tab} />}
+        {tab === "outputs" && <OutputsScreen />}
       </main>
     </>
   );

@@ -1,11 +1,11 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-from app.api import assets, basis, blocks, components, cwip, depreciation, events, property, reconciliation, tax_blocks, verification
+from app.api import assets, basis, blocks, caro, components, cwip, depreciation, events, property, reconciliation, tax_blocks, verification
 from app.api.routes import router
 from app.errors import ServiceError
 
-app = FastAPI(title="OAK Audit - Fixed Assets & Depreciation", version="0.11.1")
+app = FastAPI(title="OAK Audit - Fixed Assets & Depreciation", version="0.12.0")
 app.include_router(router)
 app.include_router(assets.router)
 app.include_router(events.router)
@@ -18,6 +18,7 @@ app.include_router(verification.router)
 app.include_router(property.router)
 app.include_router(cwip.router)
 app.include_router(basis.router)
+app.include_router(caro.router)
 
 
 @app.exception_handler(ServiceError)
