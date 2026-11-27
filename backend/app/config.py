@@ -23,7 +23,8 @@ class Settings(BaseSettings):
     # A login allowed to create/drop databases. Used only by scripts/create_db.py and by the tests.
     admin_url: str | None = None
     # The Financial Spine (the sibling "financial-statements" project's database). When this is set, reconciliation reads the
-    # LOCKED Trial Balance from it, strictly read-only. When it is empty, the JSON files in `fixture_dir` stand in for it.
+    # LOCKED Trial Balance from it, strictly read-only. When it is empty there is no Trial Balance; only a company made by the
+    # demo seed reads the sample JSON files in `fixture_dir`.
     spine_url: str | None = None
     fixture_dir: Path = PROJECT_ROOT / "backend" / "fixtures" / "trial_balances"
 

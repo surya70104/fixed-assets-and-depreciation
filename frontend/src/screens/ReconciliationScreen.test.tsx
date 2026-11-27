@@ -99,4 +99,12 @@ describe("Reconciliation", () => {
   });
 
 
+
+  it("says plainly that no Trial Balance is connected", async () => {
+    mockApi({ ...base(), "GET /api/spine/trial-balance": () => reply(404, { detail: "No Trial Balance connected. Reconciliation needs the Financial Spine: ask whoever set up the application to connect it." }) });
+    renderWithSession(<ReconciliationScreen />);
+    expect(await screen.findByText("No Trial Balance connected")).toBeInTheDocument();
+    expect(screen.getByText(/ask whoever set up the application/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Run reconciliation" })).toBeDisabled();
+  });
 });

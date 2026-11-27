@@ -1,20 +1,54 @@
-# OAK Audit — Fixed Assets & Depreciation
+# OAK Audit: Fixed Assets & Depreciation
 
-One asset, three ledgers (Schedule II, Ind AS, income-tax block), and every statutory output generated from them.
-See `STAGE_0_ANALYSIS.md` for the plan and `docs/UNRESOLVED_QUESTIONS_REGISTER.md` for the researched open questions.
+A module of the OAK Audit suite. One asset, three ledgers (Companies Act Schedule II, Ind AS 16, income-tax block), computed
+from the same events, with the statutory working papers produced from them.
 
-**Status: Pass 1 (Stages 1-7) and Pass 2 (Stages 8-15: component accounting, physical verification, revaluation/impairment and title deeds, capital work in progress, CARO 3(i) pack, Schedule III note, deferred tax bridge, end-to-end scenario and hardening) are built, with freehold land. It is NOT ready for real use: there is no login or company access control, and no Chartered Accountant has checked it. Read `docs/HANDOVER.md`. See the `docs/*_CONVENTIONS.md` files.**
+**Status: all 15 build stages are done. It is NOT ready for real client use:** there is no sign-in or company access control,
+no Chartered Accountant has checked it, it has never been connected to the real Financial Spine, and some requirements are only
+partly met. Read [`docs/HANDOVER.md`](docs/HANDOVER.md) first.
+
+## The six screens
+| Screen | What it does |
+|---|---|
+| 1 Register | Assets, asset classes, events, books figures side by side, components, yearly review, revaluation and title deeds |
+| 2 Blocks | Income-tax blocks (section 33): additions, the half-rate test, sales, depreciation, and the assets behind them |
+| 3 Reconciliation | Register against a locked Trial Balance, six register checks, findings |
+| 4 Verification | Physical verification programmes, results, discrepancies and treatment |
+| 5 CWIP | Capital work in progress and intangibles under development, ageing, completion schedule |
+| 6 Outputs | Schedule III fixed-asset note, CARO 3(i) pack, deferred tax bridge; print through the browser |
+
+The top bar has **Entity** (the company) and **Financial year** (from 2025-26). There is **no Role dropdown and no sign-in**:
+the app opens ready to use and does everything as one default user (id 1). **Do not host it for others.**
+
+## The 15 stages
+| Pass 1 | Pass 2 |
+|---|---|
+| 1 Foundation and database | 8 Component accounting |
+| 2 Versioned rule library with citations | 9 Physical verification |
+| 3 Asset register, events, findings | 10 Revaluation, impairment, title deeds |
+| 4 Books depreciation (Schedule II, Ind AS) | 11 Capital work in progress |
+| 5 Income-tax block engine | 12 CARO 3(i) pack |
+| 6 Trial Balance reconciliation | 13 Schedule III note |
+| 7 Screens 1 to 3 | 14 Deferred tax bridge |
+| | 15 End-to-end test, printing, hardening |
+
+Added along the way: freehold land, and keeping past years unchanged when a useful life, residual value or method changes.
+"Done" means built and tested, not that every requirement is fully met: see the known gaps in the handover.
 
 ## What is in the folder
 | Path | What it is |
 |---|---|
 | `backend/` | Python API (FastAPI), database models (SQLAlchemy), migrations (Alembic), tests (pytest) |
-| `frontend/` | React + TypeScript screens (Vite): Register, Blocks, Reconciliation, Verification, CWIP. Outputs is a placeholder. |
-| `backend/fixtures/` | Sample Trial Balances (JSON) used when the real Financial Spine is not connected |
-| `docs/` | The researched register of open accounting, tax and legal questions |
-| `.env` | Your private settings (database password). Never committed. Copy from `.env.example`. |
+| `backend/fixtures/` | Made-up Trial Balance files, used only by the tests and by the optional demo company |
+| `frontend/` | React and TypeScript screens (Vite) |
+| `docs/` | Handover, specification audit, conventions for each area, and open accounting, tax and legal questions |
+| `STAGE_0_ANALYSIS.md` | The original plan, kept as history |
+| `.env` | Your private settings (database password). Never committed. Copy it from `.env.example`. |
 
-## First-time set-up (Windows PowerShell)
+## Needs
+Windows PowerShell commands are shown. Python 3.11, Node.js with npm, and PostgreSQL 16 (what it was built and tested with).
+
+## First-time set-up
 ```powershell
 cd backend
 python -m venv .venv
@@ -22,47 +56,51 @@ python -m venv .venv
 # copy ..\.env.example to ..\.env and put your PostgreSQL password in
 .venv\Scripts\python scripts\create_db.py       # creates the database once
 .venv\Scripts\alembic upgrade head              # builds the tables
-.venv\Scripts\python scripts\seed_rules.py      # loads the Stage 2 rules (safe to repeat)
-.venv\Scripts\python scripts\create_dev_data.py # creates 3 demo users + a demo company, prints their ids (safe to repeat)
+.venv\Scripts\python scripts\initial_setup.py   # loads the statutory rules and creates user 1; NO company
+cd ..\frontend
+npm install
 ```
+Both scripts are safe to run again.
 
-## Everyday commands
+## Run it
 ```powershell
-# Backend tests (they build and delete their own temporary databases)
-cd backend ; .venv\Scripts\python -m pytest
-
-# Run the API on http://127.0.0.1:8000  (API docs at /docs)
+# Terminal A: the API on http://127.0.0.1:8000 (API description at /docs)
 cd backend ; .venv\Scripts\uvicorn app.main:app --reload
 
-# Frontend
-cd frontend ; npm install ; npm test ; npm run dev     # opens on http://localhost:5173
+# Terminal B: the screens on http://localhost:5173
+cd frontend ; npm run dev
 ```
+After updating the code, bring the database up to date: `cd backend ; .venv\Scripts\alembic upgrade head`.
 
-## See the screens (Stage 7)
-After updating the code, bring your database up to date once: `cd backend ; .venv\Scripts\alembic upgrade head`.
-The app has **no sign-in**: it opens ready to use and does everything as one default user (id 1). Do not host it for others.
-User 1 must exist and be able to write; `scripts\create_dev_data.py` (first-time setup above) creates it.
+### Adding a company
+**There is no "Add company" screen.** Until the workbench provides companies, add one with `POST /api/entities` (try it at
+http://127.0.0.1:8000/docs, with the header `X-User-Id: 1`). It needs a short `code`, a `name` and a `framework`
+(`ind_as`, `as` or `voluntary_ind_as`). Check the other defaults: tax regime, financial year start, depreciation convention.
 
+### Reconciliation needs a Trial Balance source
+Set `OAK_FA_SPINE_URL` in `.env` to read the locked Trial Balance from the Financial Spine (read-only; **not yet tested
+against the real system**). Without it, Reconciliation says **"No Trial Balance connected"**. The app does not fall back to
+sample numbers.
+
+## Optional: made-up data for local testing only
+**Never run this on a real installation: its records are permanent.**
 ```powershell
-# 1. Fill the database with a demo company (once; it refuses to run twice on the same company)
 cd backend ; .venv\Scripts\python scripts\seed_demo.py          # creates company DEMO-FA; --code OTHER makes another one
-
-# 2. Terminal A: the API
-cd backend ; .venv\Scripts\uvicorn app.main:app --reload
-
-# 3. Terminal B: the screens
-cd frontend ; npm install ; npm run dev
 ```
-Open http://localhost:5173. The top bar has **Entity** and **Financial year** (from 2025-26). The demo's locked Trial Balance comes from
-`backend/fixtures/trial_balances/demo_fa_fy2026_27_locked.json`, so Reconciliation works without the Financial Spine.
-Seeded data is permanent (events and runs are append-only); to start over, drop and recreate the database.
+Only a company made by this script may read the sample Trial Balance in `backend/fixtures/`. For a demo company made before
+that rule: `scripts\seed_demo.py --enable-sample-trial-balance CODE` (refused for any other company).
 
-Checks: `cd frontend ; npx tsc --noEmit ; npm run build ; npm test`.
+## Checks
+```powershell
+cd backend ; .venv\Scripts\python -m pytest      # builds and deletes its own temporary databases
+cd frontend ; npx tsc --noEmit ; npm run build ; npm test
+```
 
-## Rules the code follows (decided in Stage 1)
-* **Money is a `Decimal`, never a float.** Stored as `NUMERIC(18,2)`; rounded once, half up (`backend/app/money.py`).
-* **The asset never holds a tax value.** Tax depreciation lives on the block (Stage 5).
+## Rules the code follows
+* **Money is a `Decimal`, never a float.** Stored as `NUMERIC(18,2)`; rounded half up (`backend/app/money.py`).
+* **The asset never holds a tax value.** Tax depreciation lives on the block.
 * **Events are append-only.** A mistake is fixed by adding a correcting event, never by editing. The database enforces this.
-* **Every change is audited** by database triggers, with the acting user.
-* **Rules are never edited in place** (Stage 2 will fill the rule tables with the rates and lives you supply).
-* **The Trial Balance is read through an adapter** (`backend/app/adapters/trial_balance.py`); a mock stands in until Stage 6.
+* **Changes are recorded** by database triggers, with the acting user. Today that is always the default user.
+* **Rule editions are never edited in place.** A prior year is computed on the rules that applied to it.
+* **The Trial Balance is read through a read-only adapter** (`backend/app/adapters/trial_balance.py`), and only when locked.
+* **Calculation engines are pure** (`backend/app/engines/`): no database or web code.

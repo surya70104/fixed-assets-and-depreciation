@@ -11,8 +11,9 @@ from sqlalchemy.exc import DBAPIError
 
 from app.adapters.trial_balance import (
     FinancialStatementsProvider, FixtureTrialBalanceProvider, MockTrialBalanceProvider, TrialBalanceError,
-    TrialBalanceNotFoundError, TrialBalanceNotLockedError, line, sample_trial_balance, trial_balance_from_json,
+    TrialBalanceNotFoundError, TrialBalanceNotLockedError, line, trial_balance_from_json,
 )
+from tests.sample_tb import sample_trial_balance
 
 PERIOD = dt.date(2027, 3, 31)
 

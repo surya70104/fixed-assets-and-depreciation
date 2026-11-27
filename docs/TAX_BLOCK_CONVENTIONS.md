@@ -8,10 +8,10 @@ confirm each one.**
 | # | Topic | What the engine does | Basis |
 |---|---|---|---|
 | 1 | Tax year | Always 1 April - 31 March, whatever the company's own financial year. `tax_year_start` 2026 = 2026-27. | Income-tax Act |
-| 2 | The 180-day test | Days in use = from the date put to use to 31 March, **both days counted**. 180 or more = full rate; fewer = half rate. Worked from the date every time; nothing is stored. | Spec section 2; s.33(4) |
+| 2 | The half-rate test | Half rate only if the asset was **acquired in this tax year** AND put to use for **fewer than 180 days** in it. Days = from the date put to use to 31 March, **both days counted**. Everything else is at the full rate. Worked from the dates every time; nothing is stored. | Spec sections 1 to 3; s.33(4). **CA to confirm.** |
 | 3 | Which date | The `commission` event's date (the date actually put to use). Not the invoice date, not the delivery date, not the books "available for use" date. | Spec: "only the last one is in the test" |
-| 4 | Which year an addition belongs to | The tax year of the **put-to-use** date. An asset bought in one year and first used in the next is an addition of the second year. | **Judgement.** The Act speaks of an asset "acquired" in the year; commentary treats the year of first use as the year for this purpose. Confirm. |
-| 5 | Improvements | An `improve` event is an addition on its own date, tested for 180 days from that date. It earns no additional depreciation. | Spec: improve events on block assets |
+| 4 | Which year an addition belongs to | The tax year of the **put-to-use** date. An asset acquired in one year and first used in the next is an addition of the second year, **at the full rate** (changed after the specification audit: it used to get the half rate if used under 180 days). | **Judgement** for the year; the rate follows the spec's "acquired in the year". Confirm. |
+| 5 | Improvements | An `improve` event is an addition on its own date. It counts as acquired on that date, so it gets the half rate if used under 180 days. It earns no additional depreciation. | Spec: improve events on block assets. Confirm. |
 | 6 | Cost of an addition | Actual cost for tax = book amount + the event's `tax_adjustment` (e.g. GST input credit), never below zero. | Income-tax Act, 2025, s.39 (register N22) |
 | 7 | Sale consideration | Taken from the effective `dispose` events in the year. It reduces `opening WDV + full-rate additions` first, then the half-rate additions, never below nil. | Spec; s.41(1)(c) caps the deduction at the block |
 | 8 | Consideration larger than the block | The block stops at nil. The leftover is reported as `excess_consideration` with a `CONSIDERATION_EXCEEDS_BLOCK` warning (section 74 capital gain). **No gain is computed here.** A block reduced to nil also raises `BLOCK_FULLY_REDUCED` (check s.74(3)). | Register Q1 |
@@ -35,7 +35,7 @@ confirm each one.**
 * `transfer` events: `EVENT_NOT_MODELLED:transfer` warning.
 
 ## Open questions for the CA
-* Convention 4: year of addition when an asset is bought in one year and first used in the next.
+* Convention 2, 4 and 5: the half rate and the year of addition when an asset is bought in one year and first used in the next; and improvements.
 * Convention 13: ships and aircraft under s.33(8)(d); and the conditions to test for eligibility.
 * Convention 14: the 10% + 10% split for tax years under the 1961 Act.
 * Convention 15: additional depreciation for entities on the concessional regimes.

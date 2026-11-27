@@ -2,7 +2,7 @@
 
 At creation the block records which edition of the rate rules applies to its tax year (a 2025-26 block gets the 1962
 Rules edition, a 2026-27 block the 2026 Rules edition) - this is how prior years stay on their own rules.
-Stage 3 stores opening figures only. Computing additions, depreciation and closing WDV is the Stage 5 engine.
+This module creates and edits blocks. `services/tax_block.py` computes additions, depreciation and closing WDV.
 """
 from __future__ import annotations
 

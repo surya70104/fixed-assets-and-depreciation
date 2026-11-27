@@ -111,6 +111,8 @@ class Entity(Base):
     depreciation_convention: Mapped[str] = mapped_column(String(20), server_default="exact_days")  # Q6
     capitalisation_threshold: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))  # additions below this are flagged (Stage 6)
     spine_ref: Mapped[str | None] = mapped_column(String(200))  # how the Financial Spine names this entity (its client name)
+    # true only for a company made by the demo seed script: it may then read the sample Trial Balance files
+    uses_sample_trial_balance: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -301,9 +303,8 @@ class AssetEvent(Base):
 class Block(Base):
     """One income-tax block of assets for one tax year (the spec's `block` table).
 
-    Stage 3 stores the block and its opening figures. The computed columns (additions split, deductions, depreciation,
-    closing WDV) are filled by the section 33 engine in Stage 5; until then `depreciation` and `closing_wdv` are NULL
-    meaning 'not computed'. The tax written-down value lives HERE and nowhere else.
+    The computed columns (additions split, deductions, depreciation, closing WDV) are filled by the section 33 engine;
+    until a block is computed `depreciation` and `closing_wdv` are NULL, meaning 'not computed'. The tax written-down value lives HERE and nowhere else.
     """
 
     __mapper_args__ = {"eager_defaults": True}
@@ -374,7 +375,7 @@ class Finding(Base):
 
 
 class RuleSet(Base):
-    """A family of rules, e.g. 'income-tax block rates' or 'Schedule II lives'. Empty until Stage 2."""
+    """A family of rules, e.g. 'income-tax block rates' or 'Schedule II lives'."""
 
     __tablename__ = "rule_set"
     __table_args__ = (CheckConstraint(_in("kind", RULE_KINDS), name="kind"),)

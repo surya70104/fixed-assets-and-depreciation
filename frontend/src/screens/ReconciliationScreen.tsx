@@ -101,13 +101,16 @@ function TrialBalanceStatus({ tb, error, loading, fy }: { tb: import("../types")
       </Banner>
     );
   }
+  if (error?.status === 404 && error.message.startsWith("No Trial Balance connected")) {
+    return <Banner tone="warn" title="No Trial Balance connected">{error.message.replace("No Trial Balance connected. ", "")}</Banner>;
+  }
   if (error?.status === 404) return <Banner tone="warn" title={`No Trial Balance for ${fyLabel(fy)}`}>{error.message}</Banner>;
   if (error) return <ErrorBanner error={error} />;
   if (!tb) return null;
   return (
     <Banner tone="ok" title="Locked Trial Balance connected">
       <div className="row wrap">
-        <span>Source: <strong>{tb.source === "financial_statements" ? "Financial Spine (read-only)" : "fixture file"}</strong></span>
+        <span>Source: <strong>{tb.source === "financial_statements" ? "Financial Spine (read-only)" : "sample file (demo data)"}</strong></span>
         <span>Snapshot: <code>{tb.snapshot_ref}</code></span>
         <span>Year ending {fmtDate(tb.period_end)}</span>
         <span>Locked {fmtDate(tb.locked_at)}</span>

@@ -149,12 +149,16 @@ class TestMovingAcrossTheBoundary:
         names = {c["name"] for c in inspect(engine).get_columns("asset")} | {c["name"] for c in inspect(engine).get_columns("block")}
         assert not [n for n in names if "180" in n or "half_rate_flag" in n or n.endswith("_less_than_180")]
 
-    def test_the_acquisition_date_does_not_matter_only_the_put_to_use_date(self, w):
-        make_block(w, opening="0.00")
-        block = w.get("/api/blocks", params={"entity_id": w.eid}).json()[0]
-        new_asset(w, "LATE", cost="100000.00", acquired_on="2026-04-02", put_to_use_on="2026-11-15")
-        line = compute(w, block["id"]).json()["additions"][0]
-        assert line["bucket"] == "half" and line["days_in_use"] == 137
+    def test_half_rate_only_when_acquired_in_the_same_tax_year_as_first_use(self, w):
+        """Two assets first used on the same day, 137 days before the year ends: one bought this year, one last year."""
+        block = make_block(w, opening="0.00").json()
+        new_asset(w, "THIS-YEAR", cost="100000.00", acquired_on="2026-04-02", put_to_use_on="2026-11-15")
+        new_asset(w, "LAST-YEAR", cost="100000.00", acquired_on="2025-06-01", put_to_use_on="2026-11-15")
+        body = compute(w, block["id"]).json()
+        lines = {a["asset_code"]: (a["bucket"], a["days_in_use"]) for a in body["additions"]}
+        assert lines == {"THIS-YEAR": ("half", 137), "LAST-YEAR": ("full", 137)}
+        assert (money(body["figures"]["additions_full"]), money(body["figures"]["additions_half"])) == (D(100000), D(100000))
+        assert money(body["figures"]["depreciation"]) == D("22500.00")  # 15,000 at 15% and 7,500 at 7.5%
 
 
 # ============================================================================================== acceptance 10 =====

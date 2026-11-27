@@ -108,8 +108,8 @@ export default function BlocksScreen() {
           <table className="blocks" aria-label="Tax blocks">
             <thead>
               <tr>
-                <th>Block class</th><th className="r">Rate</th><th className="r">Opening WDV</th><th className="r" title="Put to use for 180 days or more">Additions (full rate)</th>
-                <th className="r" title="Put to use for fewer than 180 days">Additions (half rate)</th><th className="r">Deductions (sales)</th>
+                <th>Block class</th><th className="r">Rate</th><th className="r">Opening WDV</th><th className="r" title="Put to use for 180 days or more, or acquired in an earlier tax year">Additions (full rate)</th>
+                <th className="r" title="Acquired in this tax year and put to use for fewer than 180 days">Additions (half rate)</th><th className="r">Deductions (sales)</th>
                 <th className="r">Additional dep.</th><th className="r">Depreciation</th><th className="r">Closing WDV</th><th>Status</th><th />
               </tr>
             </thead>
@@ -213,7 +213,7 @@ function DrillDown({ drill }: { drill: BlockCompute }) {
                   <td>{a.kind === "improve" ? "Improvement" : "Acquisition"}</td>
                   <td>{fmtDate(a.put_to_use_on)}</td>
                   <td className="r">{a.days_in_use}</td>
-                  <td>{a.bucket === "full" ? <Badge tone="ok" title="180 days or more">Full rate ({"≥"} 180 days)</Badge> : a.bucket === "half" ? <Badge tone="warn" title="Fewer than 180 days">Half rate ({"<"} 180 days)</Badge> : <Badge>outside year</Badge>}</td>
+                  <td>{a.bucket === "full" && a.days_in_use < 180 ? <Badge tone="ok" title="Acquired in an earlier tax year, so the half rate does not apply">Full rate (acquired in an earlier year)</Badge> : a.bucket === "full" ? <Badge tone="ok" title="180 days or more">Full rate ({"≥"} 180 days)</Badge> : a.bucket === "half" ? <Badge tone="warn" title="Fewer than 180 days">Half rate ({"<"} 180 days)</Badge> : <Badge>outside year</Badge>}</td>
                   <td className="r"><Money value={a.cost} /></td>
                   <td className="r">{a.additional_eligible ? <><Money value={a.additional_current} /> / <Money value={a.additional_deferred} /></> : <span className="muted">not eligible</span>}</td>
                 </tr>
@@ -221,7 +221,7 @@ function DrillDown({ drill }: { drill: BlockCompute }) {
             </tbody>
           </table>
         </div>
-        <p className="hint">The 180-day test counts the days from the date put to use to 31 March, both days included. It is worked out from that date every time, never stored: correct the date on the Register and recompute.</p>
+        <p className="hint">The half rate applies only to an asset acquired in this tax year and put to use for fewer than 180 days in it. Days run from the date put to use to 31 March, both included. It is worked out from the dates every time, never stored: correct the date on the Register and recompute.</p>
       </Section>
 
       <Section title={`Deductions: sales in the year (${drill.deductions.length})`}>

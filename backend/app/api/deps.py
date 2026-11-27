@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from functools import lru_cache
 
-from app.adapters.trial_balance import FinancialStatementsProvider, FixtureTrialBalanceProvider, TrialBalanceProvider
+from app.adapters.trial_balance import FinancialStatementsProvider, NoTrialBalanceProvider, TrialBalanceProvider
 from app.config import get_settings
 from app.db import get_db, set_audit_user
 from app.models import AppUser
@@ -41,7 +41,7 @@ def _provider() -> TrialBalanceProvider:
     settings = get_settings()
     if settings.spine_url:
         return FinancialStatementsProvider(settings.spine_url)  # the real Financial Spine, strictly read-only
-    return FixtureTrialBalanceProvider(settings.fixture_dir)  # JSON files, for standalone use
+    return NoTrialBalanceProvider()  # never fall back to sample numbers on its own
 
 
 def get_trial_balance_provider() -> TrialBalanceProvider:

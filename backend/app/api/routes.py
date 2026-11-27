@@ -13,7 +13,7 @@ from app.api.deps import current_user, writer
 from app.db import get_db
 from app.models import AppUser, Entity
 from app.rules import library as rules
-from app.schemas import EntityCreate, EntityOut, HealthOut, MeOut, RuleOut
+from app.schemas import EntityCreate, EntityOut, HealthOut, RuleOut
 
 router = APIRouter(prefix="/api")
 
@@ -22,12 +22,6 @@ router = APIRouter(prefix="/api")
 def health(db: Annotated[Session, Depends(get_db, scope="function")]) -> HealthOut:
     db.execute(text("SELECT 1"))
     return HealthOut(status="ok", database="ok")
-
-
-@router.get("/me", response_model=MeOut)
-def me(user: Annotated[AppUser, Depends(current_user)]) -> AppUser:
-    """Who the X-User-Id header says you are, and what that role may do."""
-    return user
 
 
 @router.get("/rule-sets/{set_code}/rules", response_model=list[RuleOut])

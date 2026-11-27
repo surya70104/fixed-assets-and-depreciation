@@ -27,6 +27,14 @@ export function Money({ value, brackets = false }: { value: string | null | unde
   return <span className="num">{formatInr(value, { negativeInBrackets: brackets })}</span>;
 }
 
+export function NoCompany() {
+  return (
+    <Banner tone="info" title="No company yet">
+      Ask the person who set up the application to add your company. It will then appear in the Entity list at the top.
+    </Banner>
+  );
+}
+
 export function Loading({ what = "Loading" }: { what?: string }) {
   return <p className="muted" role="status">{what}...</p>;
 }

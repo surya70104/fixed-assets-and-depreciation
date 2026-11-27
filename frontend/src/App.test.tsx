@@ -55,8 +55,21 @@ describe("App frame", () => {
       await waitFor(() => expect(m.callsTo("GET", path).length).toBeGreaterThan(0));
       expect(document.body.textContent).not.toMatch(/viewer|preparer|reviewer|read.only|signed in|signing in|your role/i);
     }
-    expect(m.callsTo("GET", "/api/me")).toHaveLength(0);
     expect(m.calls.every((c) => c.headers["X-User-Id"] === "1")).toBe(true);
+  });
+
+  it("with no company, no screen waits for ever or mentions demo commands", async () => {
+    const m = mockApi({ ...routes, "GET /api/entities": [] });
+    render(<App />);
+    const nav = await screen.findByRole("navigation", { name: "Screens" });
+    await waitFor(() => expect(m.callsTo("GET", "/api/entities").length).toBeGreaterThan(0));
+    for (const name of ["Register", "Blocks", "Reconciliation", "Verification", "CWIP", "Outputs"]) {
+      await userEvent.click(within(nav).getByRole("button", { name: new RegExp(name) }));
+      if (name === "Register" || name === "CWIP") expect(await screen.findByText("No company yet")).toBeInTheDocument();
+      expect(document.body.textContent).not.toMatch(/demo|seed command|fixture/i);
+    }
+    await userEvent.click(within(nav).getByRole("button", { name: /CWIP/ }));
+    expect(screen.queryByText(/Loading work in progress/)).toBeNull();
   });
 
   it("says so when the companies cannot be loaded, instead of looking empty", async () => {

@@ -21,6 +21,10 @@ from app.rules.seed import SeedMismatchError, seed_rules
 from tests.conftest import make_user
 from tests.test_schema import fails
 
+
+def block_rate(db, class_code, on_date):
+    return lib.rule(db, lib.INCOME_TAX_BLOCK_RATES, class_code, on_date).rate_pct
+
 FY_2025_26 = dt.date(2025, 4, 1)  # reference date of tax year 2025-26 (assessed under the 1961 Act)
 FY_2026_27 = dt.date(2026, 4, 1)  # reference date of tax year 2026-27 (assessed under the 2025 Act)
 
@@ -174,7 +178,7 @@ class TestBlockRates:
     @pytest.mark.parametrize("on", [FY_2025_26, dt.date(2026, 3, 31), FY_2026_27, dt.date(2027, 3, 31)])
     @pytest.mark.parametrize("code, rate", sorted(BLOCK_RATES.items()))
     def test_every_rate_in_both_editions(self, seeded, code, rate, on):
-        value = lib.block_rate(seeded, code, on)
+        value = block_rate(seeded, code, on)
         assert value == D(rate) and isinstance(value, D)
 
     def test_exactly_the_eleven_supplied_classes_exist_in_each_edition(self, seeded):
@@ -227,11 +231,6 @@ class TestScheduleII:
     def test_right_of_use_has_no_fixed_life(self, seeded):
         assert lib.standard_life(seeded, "ROU_LEASE_TERM", FY_2026_27) is None
         assert lib.rule(seeded, SCHEDULE_II, "ROU_LEASE_TERM", FY_2026_27).conditions["basis"] == "lease_term_or_underlying_asset_life"
-
-    def test_standard_life_test_for_the_justification_rule(self, seeded):
-        assert lib.is_standard_life(seeded, "PM_GENERAL", D("15"), FY_2026_27) is True
-        assert lib.is_standard_life(seeded, "PM_GENERAL", D("12"), FY_2026_27) is False  # would need a justification
-        assert lib.is_standard_life(seeded, "ROU_LEASE_TERM", D("5"), FY_2026_27) is False
 
     def test_unknown_asset_type_has_no_standard_life(self, seeded):
         with pytest.raises(RuleNotFoundError):
@@ -287,10 +286,10 @@ class TestImmutability:
         assert lib.rule(seeded, INCOME_TAX_BLOCK_RATES, "PM_GENERAL", FY_2025_26).verified is False  # other edition untouched
 
     def test_tampering_attempts_leave_every_lookup_unchanged(self, seeded):
-        before = lib.block_rate(seeded, "PM_GENERAL", FY_2025_26)
+        before = block_rate(seeded, "PM_GENERAL", FY_2025_26)
         rule_row = seeded.scalars(select(RateRule).where(RateRule.class_code == "PM_GENERAL")).first()
         fails(seeded, lambda: setattr(rule_row, "rate_pct", D("99")))
-        assert lib.block_rate(seeded, "PM_GENERAL", FY_2025_26) == before == D("15")
+        assert block_rate(seeded, "PM_GENERAL", FY_2025_26) == before == D("15")
 
 
 # ============================================================================ acceptance test 10 ==================
@@ -306,9 +305,9 @@ class TestPriorYearsRecomputeOnTheirOwnRules:
     def test_a_new_edition_closes_the_old_open_end_and_leaves_old_years_alone(self, seeded):
         self._publish_hypothetical_2027_rates(seeded)
         seeded.flush()
-        assert lib.block_rate(seeded, "PM_GENERAL", dt.date(2026, 4, 1)) == D("15")    # 2026-27 unchanged
-        assert lib.block_rate(seeded, "PM_GENERAL", dt.date(2027, 3, 31)) == D("15")   # last day of the old edition
-        assert lib.block_rate(seeded, "PM_GENERAL", dt.date(2027, 4, 1)) == D("17.5")  # first day of the new one
+        assert block_rate(seeded, "PM_GENERAL", dt.date(2026, 4, 1)) == D("15")    # 2026-27 unchanged
+        assert block_rate(seeded, "PM_GENERAL", dt.date(2027, 3, 31)) == D("15")   # last day of the old edition
+        assert block_rate(seeded, "PM_GENERAL", dt.date(2027, 4, 1)) == D("17.5")  # first day of the new one
         assert lib.version_on(seeded, INCOME_TAX_BLOCK_RATES, FY_2026_27).effective_to == dt.date(2027, 3, 31)
 
     def test_a_1961_act_year_still_recomputes_on_the_1961_act_after_the_2025_act_arrives(self, seeded):

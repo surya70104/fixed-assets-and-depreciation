@@ -19,8 +19,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.adapters.trial_balance import (
-    LockedTrialBalance, TrialBalanceLine, TrialBalanceNotFoundError, TrialBalanceNotLockedError, TrialBalanceProvider,
+    FixtureTrialBalanceProvider, LockedTrialBalance, NoTrialBalanceProvider, TrialBalanceLine, TrialBalanceNotConnectedError, TrialBalanceNotFoundError, TrialBalanceNotLockedError, TrialBalanceProvider,
 )
+from app.config import get_settings
 from app.engines import reconciliation as engine
 from app.engines.book_depreciation import fy_bounds
 from app.errors import ServiceError, not_found
@@ -94,10 +95,15 @@ def fetch_locked_trial_balance(provider: TrialBalanceProvider, entity: Entity, f
     """The LOCK GUARD: an unlocked Trial Balance is refused (409); a missing one is a 404."""
     _, fy_end = fy_bounds(fy_start_year, entity.financial_year_start_month)
     ref = entity.spine_ref or entity.code
+    # the sample files, only when nothing real is connected AND this company was explicitly seeded as a demo
+    if isinstance(provider, NoTrialBalanceProvider) and entity.uses_sample_trial_balance:
+        provider = FixtureTrialBalanceProvider(get_settings().fixture_dir)
     try:
         return provider.get_locked_trial_balance(ref, fy_end)
     except TrialBalanceNotLockedError as exc:
         raise ServiceError(409, f"Cannot reconcile to an unlocked Trial Balance. {exc}") from None
+    except TrialBalanceNotConnectedError as exc:
+        raise ServiceError(404, str(exc)) from None
     except TrialBalanceNotFoundError as exc:
         raise ServiceError(404, f"No Trial Balance found. {exc}") from None
 

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { api } from "../api";
-import { Badge, Banner, Drawer, ErrorBanner, Loading, Money } from "../components/ui";
+import { Badge, Banner, NoCompany, Drawer, ErrorBanner, Loading, Money } from "../components/ui";
 import { CATEGORY_LABEL, COMPONENT_LABEL } from "../format";
 import { useAsync } from "../hooks";
 import { sumAmounts } from "../money";
@@ -118,7 +118,7 @@ export default function RegisterScreen() {
       </div>
 
       {errors.map((e, i) => <ErrorBanner key={i} error={e} />)}
-      {!entityId && <Banner tone="info" title="No entity yet">Create an entity (for example with the demo seed command) and it will appear in the top bar.</Banner>}
+      {!entityId && <NoCompany />}
       {components.data && components.data.needs_assessment > 0 && (
         <Banner tone="bad" title={`${components.data.needs_assessment} asset(s) need a component assessment`}>
           They cost more than their class's component threshold and are still "Not assessed".{" "}
@@ -148,7 +148,7 @@ export default function RegisterScreen() {
                 <tr><th className="r">Charge {book.data?.rows[0]?.line?.fy_label ?? ""}</th><th className="r">Closing WDV</th><th className="r">Charge</th><th className="r">Closing WDV</th></tr>
               </thead>
               <tbody>
-                {visible.length === 0 && <tr><td colSpan={11} className="muted empty">{(assets.data ?? []).length === 0 ? "No assets yet. Register one, or run the demo seed command." : "No assets match these filters."}</td></tr>}
+                {visible.length === 0 && <tr><td colSpan={11} className="muted empty">{(assets.data ?? []).length === 0 ? (entityId ? 'No assets yet. Use "+ Register asset" to add one.' : 'No assets to show.') : "No assets match these filters."}</td></tr>}
                 {groups.map((g) => (
                   <GroupRows key={g.key} title={g.title} assets={g.assets} cells={cells} checks={checks} codeById={codeById} onOpen={(id) => setDrawer({ kind: "detail", assetId: id })} />
                 ))}

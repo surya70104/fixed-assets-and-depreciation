@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "../api";
-import { Badge, Banner, Drawer, ErrorBanner, Loading, Money, Section, type Tone } from "../components/ui";
+import { Badge, Banner, Drawer, ErrorBanner, Loading, Money, NoCompany, Section, type Tone } from "../components/ui";
 import { fmtDate, fyLabel } from "../format";
 import { useAsync } from "../hooks";
 import { useSession } from "../session";
@@ -60,7 +60,7 @@ export default function CwipScreen() {
         </div>
       </div>
       <ErrorBanner error={report.error ?? actionError} />
-      {!data ? (report.error ? null : <Loading what="Loading work in progress" />) : (
+      {!entityId ? <NoCompany /> : !data ? (report.error ? null : <Loading what="Loading work in progress" />) : (
         <>
           <div className="row wrap" aria-label="Balances" role="group">
             <span>Capital work in progress: <strong><Money value={data.balance_ppe} /></strong></span>

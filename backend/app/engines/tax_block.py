@@ -4,9 +4,10 @@ PURE: no database, no web. Plain numbers and dates in, a worked block out. Every
 specification's example (opening WDV 40,00,000 -> depreciation 7,50,000 -> closing WDV 45,50,000).
 
 How a block is computed (the order matters):
-1. SPLIT THE ADDITIONS by a date test, never a stored flag. For each addition, days in use = days from the date it was put to
-   use to 31 March of the tax year, BOTH days counted. 180 days or more -> full-rate pool; fewer -> half-rate pool.
-   An improvement is treated as put to use on its own date.
+1. SPLIT THE ADDITIONS by a date test, never a stored flag. The half rate (section 33(4)) needs BOTH: the asset was ACQUIRED
+   in this tax year, AND it was put to use for fewer than 180 days in it. Days in use = days from the date it was put to use
+   to 31 March of the tax year, BOTH days counted. Everything else goes to the full-rate pool, including an asset acquired
+   in an earlier tax year and first put to use in this one. An improvement is acquired and put to use on its own date.
 2. APPLY THE SALE CONSIDERATION (deductions). It reduces `opening WDV + full-rate additions` first, then the half-rate
    additions, and never goes below zero. Whatever is left over cannot reduce the block below nil: it is reported as
    `excess_consideration` (a capital-gain situation under section 74 - flagged, not computed here).
@@ -179,7 +180,9 @@ def compute_block(params: TaxParams, block: BlockInput) -> BlockResult:
             warnings.append(f"ADDITION_OUTSIDE_TAX_YEAR:{item.asset_code}")
             continue
         days = days_in_use(item.put_to_use_on, params.tax_year_start)
-        bucket = "full" if days >= params.days_threshold else "half"
+        # an improvement carries no separate acquisition date: it is spent and used on its own date, so in this year
+        acquired_this_year = item.acquired_on is None or start <= item.acquired_on <= end
+        bucket = "half" if acquired_this_year and days < params.days_threshold else "full"
         if bucket == "full":
             full_total += item.cost
         else:

@@ -136,7 +136,7 @@ def test_the_trial_balance_year_is_limited(w, year):
 
 
 def test_a_huge_user_id_in_the_header_is_not_a_crash(w):
-    refused(w.client.get("/api/me", headers={"X-User-Id": HUGE}))
+    refused(w.client.get("/api/entities", headers={"X-User-Id": HUGE}))
 
 
 def test_text_that_cannot_be_saved_is_refused_and_nothing_is_changed(w):

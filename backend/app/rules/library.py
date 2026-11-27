@@ -143,13 +143,6 @@ def tax_year_reference_date(year_start: int) -> dt.date:
     return dt.date(year_start, 4, 1)
 
 
-def block_rate(db: Session, class_code: str, on_date: dt.date) -> Decimal:
-    rate = rule(db, INCOME_TAX_BLOCK_RATES, class_code, on_date).rate_pct
-    if rate is None:
-        raise RuleNotFoundError(f"Block rate {class_code!r} has no percentage")
-    return rate
-
-
 def provision(db: Session, class_code: str, on_date: dt.date) -> ResolvedRule:
     """An income-tax depreciation provision (180-day rule, additional depreciation, capital gains on a block...)."""
     return rule(db, INCOME_TAX_PROVISIONS, class_code, on_date)
@@ -158,12 +151,6 @@ def provision(db: Session, class_code: str, on_date: dt.date) -> ResolvedRule:
 def standard_life(db: Session, class_code: str, on_date: dt.date) -> Decimal | None:
     """The Schedule II useful life in years, or None where the life is governed by something else (e.g. a lease term)."""
     return rule(db, SCHEDULE_II, class_code, on_date).life_years
-
-
-def is_standard_life(db: Session, class_code: str, life_years: Decimal, on_date: dt.date) -> bool:
-    """True when the life used equals Schedule II's. A False result needs a written justification (Q8)."""
-    standard = standard_life(db, class_code, on_date)
-    return standard is not None and Decimal(life_years) == standard
 
 
 def residual_limit_pct(db: Session, on_date: dt.date) -> Decimal:

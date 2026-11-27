@@ -1,4 +1,4 @@
-"""Stage 7 backend support: /api/me, rule lists for the dropdowns, and the one-command demo seed."""
+"""Stage 7 backend support: who is calling, rule lists for the dropdowns, and the one-command demo seed."""
 from __future__ import annotations
 
 import dataclasses
@@ -15,16 +15,14 @@ from app.services.reconciliation import get_run, run_lines
 from tests.conftest import make_user
 
 
-# ================================================================================================= /api/me ==========
-class TestMe:
-    def test_it_says_who_you_are(self, client, db):
+# ================================================================================================= who is calling ===
+class TestCurrentUser:
+    def test_a_known_active_user_is_required(self, client, db):
+        assert client.get("/api/entities").status_code == 401
+        assert client.get("/api/entities", headers={"X-User-Id": "999999"}).status_code == 401
         user = make_user(db, "reviewer")
-        body = client.get("/api/me", headers={"X-User-Id": str(user.id)}).json()
-        assert body["id"] == user.id and body["role"] == "reviewer" and body["name"] == "Test User"
-
-    def test_login_is_required(self, client):
-        assert client.get("/api/me").status_code == 401
-        assert client.get("/api/me", headers={"X-User-Id": "999999"}).status_code == 401
+        db.commit()
+        assert client.get("/api/entities", headers={"X-User-Id": str(user.id)}).status_code == 200
 
 
 # ================================================================================================= rule lists =======

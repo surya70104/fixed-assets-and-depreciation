@@ -11,7 +11,9 @@ What the sibling project D:\\FINANCIAL-STATEMENTS keeps (read-only inspection; n
 Three providers, one method (`get_locked_trial_balance`), so the reconciliation never knows which is behind it:
   * FinancialStatementsProvider  - the real thing: a strictly READ-ONLY connection (the session itself is read-only, so even
                                    a bug could not write), used when OAK_FA_SPINE_URL is set.
-  * FixtureTrialBalanceProvider  - JSON files in backend/fixtures/trial_balances, for standalone use and the localhost guide.
+  * FixtureTrialBalanceProvider  - JSON sample files in backend/fixtures/trial_balances. Used only for a company that the
+                                   demo seed script made (`entity.uses_sample_trial_balance`).
+  * NoTrialBalanceProvider       - the answer when no Financial Spine is configured. It never reads sample files.
   * MockTrialBalanceProvider     - in memory, for tests.
 
 LOCK GUARD: every provider refuses an unlocked Trial Balance (TrialBalanceNotLockedError) - reconciling to numbers that can
@@ -22,7 +24,6 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
-from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -42,6 +43,10 @@ class TrialBalanceError(Exception):
 
 class TrialBalanceNotFoundError(TrialBalanceError):
     """No trial balance exists for that entity and period."""
+
+
+class TrialBalanceNotConnectedError(TrialBalanceError):
+    """No source of Trial Balances is connected at all."""
 
 
 class TrialBalanceNotLockedError(TrialBalanceError):
@@ -145,6 +150,14 @@ def trial_balance_from_json(data: dict) -> tuple[LockedTrialBalance, bool]:
     ), bool(data.get("locked", False))
 
 
+class NoTrialBalanceProvider:
+    """No Financial Spine is configured. Saying so is safer than comparing a company with sample numbers."""
+
+    def get_locked_trial_balance(self, entity_ref: str, period_end: dt.date) -> LockedTrialBalance:
+        raise TrialBalanceNotConnectedError(
+            "No Trial Balance connected. Reconciliation needs the Financial Spine: ask whoever set up the application to connect it.")
+
+
 class FixtureTrialBalanceProvider:
     """Reads every *.json file in a folder (read-only). Each file is one trial balance; "locked": false makes it unlocked.
 
@@ -234,28 +247,3 @@ class FinancialStatementsProvider:
             entity_ref=entity_ref, period_start=engagement["period_start"], period_end=engagement["period_end"],
             locked_at=engagement["signed_off_at"], lines=tuple(lines), source=SOURCE_FINANCIAL_STATEMENTS,
         )
-
-
-# ------------------------------------------------------------------------------------------------ test helper ------
-def sample_trial_balance(entity_ref: str = "DEMO", period_end: dt.date = dt.date(2027, 3, 31)) -> LockedTrialBalance:
-    """A small balanced trial balance with fixed-asset ledgers, for tests and demos. Numbers are invented."""
-    return LockedTrialBalance(
-        snapshot_ref=f"mock:{entity_ref}:{period_end.isoformat()}",
-        entity_ref=entity_ref,
-        period_start=dt.date(period_end.year - 1, 4, 1),
-        period_end=period_end,
-        locked_at=dt.datetime(period_end.year, 4, 15, 10, 0, tzinfo=dt.timezone.utc),
-        lines=(
-            line("1001", "Plant and Machinery - Cost", "Property, Plant and Equipment", "5600000.00"),
-            line("1002", "Plant and Machinery - Accumulated Depreciation", "Property, Plant and Equipment", "-1450000.00"),
-            line("1003", "Computers - Cost", "Property, Plant and Equipment", "900000.00"),
-            line("1004", "Computers - Accumulated Depreciation", "Property, Plant and Equipment", "-600000.00"),
-            line("1010", "Capital Work in Progress", "Capital work-in-progress", "1200000.00"),
-            line("2001", "Bank", "Cash and bank balances", "3000000.00"),
-            line("3001", "Share Capital", "Equity", "-8650000.00"),
-        ),
-    )
-
-
-def all_lines(trial_balances: Iterable[LockedTrialBalance]) -> list[TrialBalanceLine]:
-    return [l for tb in trial_balances for l in tb.lines]

@@ -10,8 +10,8 @@ from app.adapters.trial_balance import (
     TrialBalanceNotFoundError,
     TrialBalanceNotLockedError,
     line,
-    sample_trial_balance,
 )
+from tests.sample_tb import sample_trial_balance
 
 
 def test_sample_trial_balance_balances():

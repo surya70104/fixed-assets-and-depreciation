@@ -12,7 +12,7 @@ Sources: specification sections 6 to 8 and acceptance tests 8 and 9; register it
 * The residual stays as the basis has it. For written down value a new rate is worked out over the remaining life.
 * A registered-valuer answer is required; for "yes", the name and registration number too.
 * **Not modelled:** revaluation reserve, other comprehensive income and profit-or-loss entries, transfer from reserve,
-  deferred tax on the revaluation (a later stage).
+  deferred tax on the revaluation (the deferred tax bridge points it out but does not account for it separately).
 
 ## Impairment (books only)
 * The amount entered is the **loss**, with its indicator or evidence. The app does not estimate it.

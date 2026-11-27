@@ -102,10 +102,17 @@ class TestHundredAndEightyDayTest:
         assert after.depreciation == D("105000.00")  # 15% of 7,00,000
         assert after.depreciation - before.depreciation == D("45000.00")
 
-    def test_the_test_looks_only_at_the_date(self):
-        a = compute_block(P2026, BlockInput(D(0), additions=(add("X", "1000", "2026-10-04", acquired="2026-01-01"),)))
-        b = compute_block(P2026, BlockInput(D(0), additions=(add("X", "1000", "2026-10-04", acquired="2026-10-04"),)))
-        assert a.addition_lines[0].bucket == b.addition_lines[0].bucket == "half"
+    def test_half_rate_needs_the_asset_to_be_acquired_in_the_year_of_first_use(self):
+        """Both first used on 4 October 2026 (179 days). Only the one bought in the same tax year gets the half rate."""
+        same_year = compute_block(P2026, BlockInput(D(0), additions=(add("X", "100000", "2026-10-04", acquired="2026-04-01"),)))
+        earlier = compute_block(P2026, BlockInput(D(0), additions=(add("X", "100000", "2026-10-04", acquired="2026-03-31"),)))
+        assert same_year.addition_lines[0].bucket == "half" and same_year.depreciation == D("7500.00")
+        assert earlier.addition_lines[0].bucket == "full" and earlier.depreciation == D("15000.00")
+        assert (earlier.addition_lines[0].days_in_use, earlier.additions_full, earlier.additions_half) == (179, D("100000"), D(0))
+
+    def test_an_earlier_year_purchase_used_on_the_very_last_day_still_gets_the_full_rate(self):
+        r = compute_block(P2026, BlockInput(D(0), additions=(add("X", "100000", "2027-03-31", acquired="2024-07-01"),)))
+        assert r.addition_lines[0].bucket == "full" and r.depreciation == D("15000.00")
 
     def test_an_improvement_is_tested_from_its_own_date(self):
         r = compute_block(P2026, BlockInput(D("500000"), additions=(add("PM", "100000", "2026-11-01", kind="improve"),)))

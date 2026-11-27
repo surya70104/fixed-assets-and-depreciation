@@ -38,5 +38,4 @@ simply reaches its end raises nothing by itself: press **Re-check findings**.
 
 ## What the app does not do
 It does not decide materiality or whether the interval is reasonable, and does not write the CARO answer. The figures on screen
-are facts, shown for property, plant and equipment, using **current** register data (an earlier cycle is not frozen). The CARO
-pack is a later stage. Barcode and scanner hardware are outside version one.
+are facts, shown for property, plant and equipment, using **current** register data (an earlier cycle is not frozen). The CARO 3(i) pack (Outputs) reports these facts. Barcode and scanner hardware are outside version one.

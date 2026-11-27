@@ -8,7 +8,7 @@ from app.api import assets, basis, blocks, caro, components, cwip, deferred_tax,
 from app.api.routes import router
 from app.errors import ServiceError
 
-app = FastAPI(title="OAK Audit - Fixed Assets & Depreciation", version="0.15.0")
+app = FastAPI(title="OAK Audit - Fixed Assets & Depreciation", version="0.15.1")
 app.include_router(router)
 app.include_router(assets.router)
 app.include_router(events.router)

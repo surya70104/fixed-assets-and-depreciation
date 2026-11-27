@@ -1,4 +1,4 @@
-"""Demo data in one call: a realistic company with PPE, intangible and right-of-use assets in several locations, tax blocks for
+"""OPTIONAL, for local testing only. Demo data in one call: a realistic company with PPE, intangible and right-of-use assets in several locations, tax blocks for
 two tax years, ledger mappings and a reconciliation to a locked Trial Balance (the fixture `demo_fa_fy2026_27_locked.json`).
 
 The register is built so that most of it ties to the Trial Balance and a few things DO NOT, on purpose, so every screen has
@@ -21,21 +21,20 @@ from sqlalchemy.orm import Session
 from app.adapters.trial_balance import TrialBalanceProvider
 from app.db import set_audit_user
 from app.errors import ServiceError
-from app.models import AppUser, Asset, AssetClass, Entity
+from app.models import Asset, AssetClass, Entity
 from app.rules.seed import seed_rules
 from app.services import tax_block as tax_service
 from app.services.assets import AssetData, BasisData, OpeningBalanceData, create_asset_class, register_asset
 from app.services.blocks import create_block
 from app.services.events import EventData, post_event
 from app.services.reconciliation import run_reconciliation, upsert_mapping
+from app.setup_data import ensure_default_user
 
 DEMO_CODE = "DEMO-FA"
+DEMO_NAME = "Demo Manufacturing Pvt Ltd"
 SPINE_REF = "DEMO-FA"  # the name the Trial Balance fixture uses for this company
 FY = 2026  # financial year 2026-27
 OPENING = dt.date(2026, 4, 1)
-
-PEOPLE = [("preparer@demo.test", "Demo Preparer", "preparer"), ("reviewer@demo.test", "Demo Reviewer", "reviewer"),
-          ("viewer@demo.test", "Demo Viewer (read only)", "read_only")]
 
 # Trial Balance accounts of the fixture and the role each plays (account code, name, role, asset class code or None)
 MAPPINGS = [
@@ -68,18 +67,6 @@ def _ind(life: str, residual: str = "0", method: str = "straight_line", **kw) ->
 
 def _open(basis: str, cost: str, accumulated: str) -> OpeningBalanceData:
     return OpeningBalanceData(basis=basis, occurred_on=OPENING, amount=D(cost), accumulated_depreciation=D(accumulated))
-
-
-def ensure_users(db: Session) -> dict[str, int]:
-    ids: dict[str, int] = {}
-    for email, name, role in PEOPLE:
-        user = db.scalars(select(AppUser).where(AppUser.email == email)).first()
-        if user is None:
-            user = AppUser(email=email, name=name, role=role)
-            db.add(user)
-            db.flush()
-        ids[role] = user.id
-    return ids
 
 
 def build_register(db: Session, user_id: int, entity: Entity) -> dict[str, int]:
@@ -133,18 +120,30 @@ def build_register(db: Session, user_id: int, entity: Entity) -> dict[str, int]:
     return cls
 
 
+def enable_sample_trial_balance(db: Session, code: str) -> str:
+    """Let a company that THIS script made read the sample Trial Balance again. Refused for any other company."""
+    entity = db.scalars(select(Entity).where(Entity.code == code)).first()
+    if entity is None:
+        raise ServiceError(404, f"There is no company with the code {code!r}")
+    if (entity.name, entity.spine_ref) != (DEMO_NAME, SPINE_REF):
+        raise ServiceError(409, f"{code!r} was not made by the demo seed, so it will not be given sample numbers")
+    entity.uses_sample_trial_balance = True
+    db.flush()
+    return f"{code!r} now uses the sample Trial Balance when no Financial Spine is connected."
+
+
 def seed_demo(db: Session, *, code: str = DEMO_CODE, provider: TrialBalanceProvider | None = None) -> SeedReport:
     """Create the demo company. Flushes but does not commit (the caller commits)."""
-    ids = ensure_users(db)
+    uid = ensure_default_user(db).id
     seed_rules(db)
     existing = db.scalars(select(Entity).where(Entity.code == code)).first()
     if existing is not None and db.scalar(select(func.count()).select_from(Asset).where(Asset.entity_id == existing.id)):
         return SeedReport(existing.id, False, f"Entity {code!r} already has assets: nothing was changed. "
                                               f"Use  --code SOMETHING-ELSE  to create a second demo company.")
-    set_audit_user(db, ids["preparer"])
-    uid = ids["preparer"]
-    entity = existing or Entity(code=code, name="Demo Manufacturing Pvt Ltd", framework="ind_as", spine_ref=SPINE_REF,
+    set_audit_user(db, uid)
+    entity = existing or Entity(code=code, name=DEMO_NAME, framework="ind_as", spine_ref=SPINE_REF,
                                 capitalisation_threshold=D("10000.00"))
+    entity.uses_sample_trial_balance = True  # only the demo seed ever sets this
     if existing is None:
         db.add(entity)
         db.flush()
