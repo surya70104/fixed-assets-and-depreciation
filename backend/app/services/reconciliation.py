@@ -160,6 +160,8 @@ def run_reconciliation(
         acc["net"] += line.closing_wdv
         acc["charge"] += line.charge
         acc["additions"] += line.additions
+        acc["revaluation_increase"] += max(line.revaluation_cost_change, Decimal(0))
+        acc["revaluation_decrease"] += max(-line.revaluation_cost_change, Decimal(0))
         disposed = line.disposal_cost > 0
         if disposed:
             acc["disposal_cost"] += line.disposal_cost
@@ -224,6 +226,8 @@ def run_reconciliation(
             net_block=r.get("net", Decimal(0)), charge=r.get("charge", Decimal(0)), additions=r.get("additions", Decimal(0)),
             disposal_cost=r.get("disposal_cost", Decimal(0)), disposal_consideration=r.get("consideration", Decimal(0)),
             disposal_count=int(r.get("disposal_count", 0)),
+            revaluation_increase=r.get("revaluation_increase", Decimal(0)),
+            revaluation_decrease=r.get("revaluation_decrease", Decimal(0)),
             ledger_gross=l.gross, ledger_accumulated=l.accumulated,
             ledger_additions=l.additions if l.movement_ok else None, ledger_disposal_cost=l.disposal_cost if l.movement_ok else None,
             ledger_expense=l.expense, ledger_proceeds=l.proceeds, ledger_cwip=l.cwip))

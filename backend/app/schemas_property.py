@@ -7,6 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.input_types import InputDate
 from app.schemas_depreciation import Money2
 
 RelatedParty = Literal["none", "promoter", "director", "relative", "employee"]
@@ -64,7 +65,7 @@ class TitleDeedIn(BaseModel):
     held_in_company_name: bool | None = None
     title_holder: str | None = None
     related_party: RelatedParty | None = Field(default=None, description="Is the holder a promoter, director, relative or employee?")
-    held_since: dt.date | None = None
+    held_since: InputDate | None = None
     reason: str | None = None
     in_dispute: bool = False
     dispute_note: str | None = None

@@ -10,6 +10,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
+from app.input_types import InputDate
+from app.limits import MAX_AMOUNT, MAX_QUANTITY
 from app.money import has_whole_paise
 
 
@@ -19,8 +21,8 @@ def _whole_paise(value: Decimal) -> Decimal:
     return value
 
 
-Amount = Annotated[Decimal, Field(ge=0), AfterValidator(_whole_paise)]  # never negative
-SignedAmount = Annotated[Decimal, AfterValidator(_whole_paise)]  # may be negative (e.g. a tax adjustment)
+Amount = Annotated[Decimal, Field(ge=0, le=MAX_AMOUNT), AfterValidator(_whole_paise)]  # never negative
+SignedAmount = Annotated[Decimal, Field(ge=-MAX_AMOUNT, le=MAX_AMOUNT), AfterValidator(_whole_paise)]  # may be negative (e.g. a tax adjustment)
 
 Category = Literal["ppe", "intangible", "rou"]
 BasisName = Literal["schedule_ii", "ind_as"]
@@ -61,13 +63,13 @@ class BasisIn(BaseModel):
     life_justification: str | None = None
     residual: Amount = Decimal("0")
     residual_justification: str | None = None
-    start_on: dt.date | None = None
+    start_on: InputDate | None = None
     life_source: Literal["regulator_notified"] | None = Field(
         default=None, description="Only set when a regulator or the Central Government notified the life (Schedule II Part B)")
     change_type: Literal["estimate", "correction"] | None = Field(
         default=None, description="Required to change method, life, residual or start date of an asset that is in use. "
         "'estimate' applies from effective_from and leaves earlier years alone; 'correction' recalculates earlier years")
-    effective_from: dt.date | None = Field(default=None, description="estimate only")
+    effective_from: InputDate | None = Field(default=None, description="estimate only")
     change_reason: str | None = None
 
 
@@ -89,7 +91,7 @@ class BasisOut(BaseModel):
 # ----------------------------------------------------------------------------------------------- assets -----------
 class OpeningBalanceIn(BaseModel):
     basis: BasisName
-    occurred_on: dt.date = Field(description="The cut-over date (the date the client starts using this system)")
+    occurred_on: InputDate = Field(description="The cut-over date (the date the client starts using this system)")
     amount: Amount = Field(description="Gross cost brought forward on this basis")
     accumulated_depreciation: Amount = Field(description="Accumulated depreciation brought forward on this basis")
     evidence: str | None = None
@@ -115,13 +117,13 @@ class AssetCreate(BaseModel):
     description: str = Field(min_length=1)
     asset_class_id: int
     cost: Amount = Decimal("0")
-    quantity: Annotated[Decimal, Field(gt=0)] = Decimal("1")
+    quantity: Annotated[Decimal, Field(gt=0, le=MAX_QUANTITY)] = Decimal("1")
     location: str | None = None
     invoice_ref: str | None = None
-    acquired_on: dt.date | None = None
-    put_to_use_on: dt.date | None = Field(default=None, description="The date the asset was actually put to use (drives the 180-day test)")
-    available_for_use_on: dt.date | None = Field(default=None, description="Books: when it was ready for use; defaults to put_to_use_on")
-    disposed_on: dt.date | None = None
+    acquired_on: InputDate | None = None
+    put_to_use_on: InputDate | None = Field(default=None, description="The date the asset was actually put to use (drives the 180-day test)")
+    available_for_use_on: InputDate | None = Field(default=None, description="Books: when it was ready for use; defaults to put_to_use_on")
+    disposed_on: InputDate | None = None
     shift_type: Literal["single", "double", "triple"] = "single"
     is_additional_dep_eligible: bool = False
     schedule_ii_class_code: str | None = None
@@ -179,9 +181,9 @@ class AssetOut(BaseModel):
 # ----------------------------------------------------------------------------------------------- events -----------
 class EventCreate(BaseModel):
     event_type: EventType
-    occurred_on: dt.date
+    occurred_on: InputDate
     basis: BasisName | None = Field(default=None, description="Required for opening_balance only")
-    available_for_use_on: dt.date | None = Field(default=None, description="commission only; books date, defaults to occurred_on")
+    available_for_use_on: InputDate | None = Field(default=None, description="commission only; books date, defaults to occurred_on")
     amount: Amount = Decimal("0")
     accumulated_depreciation: Amount | None = Field(default=None, description="opening_balance only")
     tax_adjustment: SignedAmount = Decimal("0")
@@ -200,8 +202,8 @@ class EventCorrection(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     correction_reason: str = Field(min_length=3, description="Why the event is being corrected (required)")
-    occurred_on: dt.date | None = None
-    available_for_use_on: dt.date | None = None
+    occurred_on: InputDate | None = None
+    available_for_use_on: InputDate | None = None
     amount: Amount | None = None
     accumulated_depreciation: Amount | None = None
     tax_adjustment: SignedAmount | None = None

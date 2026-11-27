@@ -2,6 +2,7 @@ import { Fragment, useState } from "react";
 import { api } from "../api";
 import { Badge, Banner, ErrorBanner, Loading, Money, Section } from "../components/ui";
 import { fmtDate, fyLabel } from "../format";
+import { sumAmounts } from "../money";
 import { useAsync } from "../hooks";
 import { useSession } from "../session";
 import type { BasisName, DeferredTaxBridge as Bridge, DeferredTaxLine, DeferredTaxPosition } from "../types";
@@ -102,6 +103,39 @@ function Details({ line }: { line: DeferredTaxLine }) {
   );
 }
 
+/** The specification asks for the books net block by class. A class can sit in more than one tax block. */
+function ByClass({ data }: { data: Bridge }) {
+  const classes = new Map<string, { name: string; closing: string[]; blocks: string[]; partial: boolean }>();
+  for (const line of data.lines) {
+    for (const c of line.classes) {
+      const row = classes.get(c.class_code) ?? { name: c.class_name, closing: [], blocks: [], partial: false };
+      row.closing.push(c.book_closing);
+      row.blocks.push(line.block_class_code);
+      classes.set(c.class_code, row);
+    }
+    for (const a of line.assets.filter((x) => x.book_closing === null)) {
+      const row = classes.get(a.class_code) ?? { name: a.class_code, closing: [], blocks: [line.block_class_code], partial: false };
+      row.partial = true;
+      classes.set(a.class_code, row);
+    }
+  }
+  if (classes.size === 0) return null;
+  return (
+    <Section title="Books net block by class, at the end of the year">
+      <div className="table-wrap">
+        <table aria-label="Books net block by class">
+          <thead><tr><th>Books class</th><th>In tax block(s)</th><th className="r">Books net block</th></tr></thead>
+          <tbody>{[...classes.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([code, row]) => (
+            <tr key={code}><td>{row.name}</td><td className="small">{row.blocks.join(", ")}</td>
+              <td className="r">{row.partial ? <Badge tone="bad">Incomplete</Badge> : <Money value={sumAmounts(row.closing)} />}</td></tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <p className="hint">Tax has no value for a class, only for a block, so the comparison is made in the table by block.</p>
+    </Section>
+  );
+}
+
 function ByBlock({ data }: { data: Bridge }) {
   const [open, setOpen] = useState<string | null>(null);
   return (
@@ -166,6 +200,7 @@ export default function DeferredTaxBridge() {
   return (
     <div className="stack">
       <Section title={`Deferred tax bridge, ${fyLabel(fy)}`}>
+        <p className="print-only">Basis: {BASIS_LABEL[data.basis]}.</p>
         <p>Compares the books value of assets with their income-tax value, block by block. <strong>It is a working, not the final tax figure.</strong></p>
         <p className="hint">Books higher than tax points to a deferred tax liability; tax higher than books points to a deferred tax asset.</p>
         <div className="row wrap">
@@ -200,6 +235,7 @@ export default function DeferredTaxBridge() {
       <Summary data={data} />
       <MovementCard data={data} />
       <ByBlock data={data} />
+      <ByClass data={data} />
       <Outside title="Assets with no tax block" label="Assets with no tax block" rows={data.not_compared}
         note="These are outside the totals. No tax value has been assumed for them." />
       <Outside title="Not yet put to use" label="Assets not yet put to use" rows={data.not_in_use}

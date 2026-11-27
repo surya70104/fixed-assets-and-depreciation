@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
+from app.input_types import InputDate
 from app.api.deps import current_user, writer
 from app.db import get_db
 from app.models import AppUser, AssetBasis
@@ -67,7 +68,7 @@ class ReviewIn(BaseModel):
     entity_id: int
     fy_start_year: int = Field(ge=1990, le=2200)
     asset_ids: list[int] = Field(min_length=1)
-    reviewed_on: dt.date
+    reviewed_on: InputDate
     reviewed_by: str
     note: str = Field(description="What was considered and what was concluded")
 

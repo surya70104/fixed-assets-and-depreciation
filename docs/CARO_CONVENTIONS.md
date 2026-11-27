@@ -33,4 +33,4 @@ Ind AS 16 for Ind AS and voluntary Ind AS companies, otherwise Schedule II. It c
 * (b) is assessed programme by programme: two programmes that each cover half the assets are not added together.
 * (d) shows the 10% test on both opening and closing net carrying value (register Q11).
 * (e) records a reference to the representation; **the document itself is not uploaded or stored**.
-* No export or print layout yet.
+* "Print or save as PDF" prints the screen through the browser. There is no file export.

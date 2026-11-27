@@ -51,3 +51,12 @@ The register totals are the **Stage 4 books schedule** of the chosen basis at th
 * Is "strictly below the threshold" the right test, and should the threshold differ by class?
 * Is the CWIP heuristic (shortfall + CWIP balance) an acceptable signal, or is a project-level CWIP register needed (Pass 2)?
 * Should a scrapped asset with zero consideration need a reviewer's sign-off every year?
+
+## Revaluations in the year (corrected in Stage 15)
+The ledger's debits and credits to a gross block account include revaluations. Before this correction a revaluation was
+reported as a false additions (or disposals) difference. Now, for each asset, a rise in its **gross** amount from revaluation
+is added to the register's additions, and a fall to its disposals at cost; the line's label says so.
+* The app expects **one net entry per asset** on the gross account, with accumulated depreciation eliminated against it. A
+  ledger that posts the gross amount out and in as two entries will show a difference to be explained.
+* An asset revalued up and then down in the same year is netted too.
+* Runs stored before the correction keep their old lines. Run reconciliation again.

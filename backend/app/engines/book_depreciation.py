@@ -41,6 +41,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal, localcontext
 from typing import Literal
 
+from app.limits import EARLIEST_DATE, LATEST_DATE, date_in_range
 from app.money import round_money
 
 ZERO = Decimal(0)
@@ -212,6 +213,12 @@ def _word(kind: str) -> str:
 
 
 def _validate(spec: BasisSpec, asset: AssetBookInput, start_month: int) -> None:
+    recorded = [spec.start_on, asset.in_service_on, asset.historic_start_on, asset.opening and asset.opening.on,
+                asset.acquisition and asset.acquisition.on, asset.disposal and asset.disposal.on,
+                *(i.on for i in asset.improvements), *(v.on for v in asset.value_events)]
+    for day in recorded:
+        if day and not date_in_range(day):
+            raise EngineError(f"The date {day.isoformat()} is outside {EARLIEST_DATE.year}-{LATEST_DATE.year}: correct it")
     land = spec.method == "not_depreciated"
     if spec.method not in ("straight_line", "written_down", "not_depreciated"):
         raise EngineError(f"Unknown method {spec.method!r}")

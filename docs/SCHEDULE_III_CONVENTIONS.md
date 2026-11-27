@@ -29,7 +29,9 @@ entered figures.**
 The note lists what stands in the way of using it. No open point does not mean the note is correct or complete.
 
 ## Limits
-* Not frozen, signed off, exported or print-formatted. Rupees only: no rounding to thousands, lakhs or crores.
+* Not frozen, signed off or exported. It can be printed through the browser. Rupees only: no rounding to thousands, lakhs or crores.
+* On screen and in print, a figure for a class with a left-out asset is marked **Incomplete**; where none of that class is
+  counted, no zero is shown.
 * Not tracked, so not shown separately: acquisitions through business combinations, assets held for sale, other adjustments,
   and reversals of impairment. Transfers are not modelled.
 * It covers this note's fixed-asset tables only, not the rest of Schedule III (for example the accounting policy, capital

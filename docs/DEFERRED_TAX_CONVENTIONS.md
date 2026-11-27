@@ -39,4 +39,4 @@ for this stage. The bridge is a working paper. **A Chartered Accountant must con
   33(5) and 33(11), and the capital gain when a block ceases.
 * A running year compares whole-year figures on the records so far.
 * A company whose financial year is not April to March is refused.
-* Not frozen, signed off, exported or print-formatted.
+* Not frozen, signed off or exported. It can be printed through the browser.

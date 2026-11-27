@@ -144,3 +144,23 @@ td.empty { text-align: center; padding: 22px; }
 .drawer.wide { width: min(880px, 100%); }
 .drawer header { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--line); }
 .drawer-body { padding: 16px 18px 40px; overflow-y: auto; }
+
+/* ---- printing an output ------------------------------------------------------------------------------------------- */
+.print-only { display: none; }
+@media print {
+  @page { size: A4 landscape; margin: 10mm; }
+  :root { --bg: #fff; font-size: 11px; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .print-only { display: block; }
+  .topbar, .tabs, .no-print, button, .seg, .drawer-wrap, [role="group"].inset { display: none !important; }
+  main { padding: 0; max-width: none; }
+  .card { border-color: #ccc; padding: 8px 0; border-width: 0 0 1px; border-radius: 0; }
+  .card-head, h2, h3 { break-after: avoid; }
+  .table-wrap { overflow: visible; border-radius: 0; }
+  table { font-size: 9px; }
+  th, td { padding: 3px 4px; }
+  th { position: static; white-space: normal; }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; }
+}
+

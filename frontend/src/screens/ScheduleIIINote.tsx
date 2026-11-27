@@ -22,25 +22,36 @@ const accumulated = (intangible: boolean): Column[] => [
 ];
 
 /** One block of the note (gross, or accumulated) for one year: a row for each class and a total. */
-function Block({ label, note, year, columns }: { label: string; note: PpeCategoryNote; year: "current" | "previous"; columns: Column[] }) {
+function Block({ label, note, year, columns, incomplete }: { label: string; note: PpeCategoryNote; year: "current" | "previous"; columns: Column[]; incomplete: Set<string> }) {
   const total = year === "current" ? note.total_current : note.total_previous;
-  const cells = (m: Movement) => columns.map((c, i) => (
-    <td key={c.key} className={`r ${i === columns.length - 1 ? "strong" : ""}`}><Money value={String(m[c.key])} brackets /></td>
+  const totalIncomplete = note.classes.some((k) => incomplete.has(k.class_code));
+  const cells = (m: Movement, partial: boolean) => columns.map((c, i) => (
+    <td key={c.key} className={`r ${i === columns.length - 1 ? "strong" : ""}`}>
+      {partial && m.assets === 0 ? <Badge tone="bad">Incomplete</Badge> : <Money value={String(m[c.key])} brackets />}
+    </td>
   ));
   return (
     <div className="table-wrap">
       <table aria-label={label}>
         <thead><tr><th>Class</th>{columns.map((c) => <th key={c.key} className="r">{c.label}</th>)}</tr></thead>
         <tbody>
-          {note.classes.map((k) => <tr key={k.asset_class_id}><td>{k.class_name}</td>{cells(k[year])}</tr>)}
-          <tr className="total"><td>Total</td>{cells(total)}</tr>
+          {note.classes.map((k) => <tr key={k.asset_class_id}><td>{k.class_name}{incomplete.has(k.class_code) && <> <Badge tone="bad">Incomplete</Badge></>}</td>{cells(k[year], incomplete.has(k.class_code))}</tr>)}
+          <tr className="total"><td>Total{totalIncomplete && <> <Badge tone="bad">Incomplete</Badge></>}</td>{cells(total, totalIncomplete)}</tr>
         </tbody>
       </table>
     </div>
   );
 }
 
-function CategoryNote({ note, current, previous }: { note: PpeCategoryNote; current: string; previous: string }) {
+type Incomplete = Record<"current" | "previous", Set<string>>;
+
+/** A net block figure. With nothing counted but something left out, there is no figure to show. */
+function Net({ movement, partial }: { movement: Movement; partial: boolean }) {
+  if (!partial) return <Money value={movement.net_closing} />;
+  return <>{movement.assets > 0 && <><Money value={movement.net_closing} /> </>}<Badge tone="bad">Incomplete</Badge></>;
+}
+
+function CategoryNote({ note, current, previous, incomplete }: { note: PpeCategoryNote; current: string; previous: string; incomplete: Incomplete }) {
   const title = CATEGORY_TITLE[note.category];
   const accumulatedWord = note.category === "intangible" ? "amortisation" : "depreciation";
   return (
@@ -50,9 +61,9 @@ function CategoryNote({ note, current, previous }: { note: PpeCategoryNote; curr
           <div key={year} className="stack">
             <strong>{label}{year === "previous" ? " (comparative)" : ""}</strong>
             <span className="muted">Gross block</span>
-            <Block label={`${title} gross block ${label}`} note={note} year={year} columns={gross} />
+            <Block label={`${title} gross block ${label}`} note={note} year={year} columns={gross} incomplete={incomplete[year]} />
             <span className="muted">Accumulated {accumulatedWord} and impairment</span>
-            <Block label={`${title} accumulated ${label}`} note={note} year={year} columns={accumulated(note.category === "intangible")} />
+            <Block label={`${title} accumulated ${label}`} note={note} year={year} columns={accumulated(note.category === "intangible")} incomplete={incomplete[year]} />
           </div>
         ))}
         <strong>Net block</strong>
@@ -60,8 +71,10 @@ function CategoryNote({ note, current, previous }: { note: PpeCategoryNote; curr
           <table aria-label={`${title} net block`}>
             <thead><tr><th>Class</th><th className="r">End of {current}</th><th className="r">End of {previous}</th></tr></thead>
             <tbody>
-              {note.classes.map((k) => <tr key={k.asset_class_id}><td>{k.class_name}</td><td className="r"><Money value={k.current.net_closing} /></td><td className="r"><Money value={k.previous.net_closing} /></td></tr>)}
-              <tr className="total"><td>Total</td><td className="r strong"><Money value={note.total_current.net_closing} /></td><td className="r strong"><Money value={note.total_previous.net_closing} /></td></tr>
+              {note.classes.map((k) => <tr key={k.asset_class_id}><td>{k.class_name}</td><td className="r"><Net movement={k.current} partial={incomplete.current.has(k.class_code)} /></td><td className="r"><Net movement={k.previous} partial={incomplete.previous.has(k.class_code)} /></td></tr>)}
+              <tr className="total"><td>Total</td>{(["current", "previous"] as const).map((year) => (
+                <td key={year} className="r strong"><Net movement={year === "current" ? note.total_current : note.total_previous} partial={note.classes.some((k) => incomplete[year].has(k.class_code))} /></td>
+              ))}</tr>
             </tbody>
           </table>
         </div>
@@ -131,10 +144,13 @@ export default function ScheduleIIINote() {
   if (entityId === null) return <p className="muted">Choose a company first.</p>;
   if (report.error) return <ErrorBanner error={report.error} />;
   if (!data) return <Loading what="Preparing the Schedule III note" />;
+  const missingIn = (year: "current" | "previous") => new Set(data.ppe_note.left_out.filter((i) => i.year === year).map((i) => i.class_code));
+  const incomplete: Incomplete = { current: missingIn("current"), previous: missingIn("previous") };
   const hasCwip = data.cwip.projects.length > 0 || data.cwip_previous.projects.length > 0;
   return (
     <div className="stack">
       <Section title={`Schedule III fixed-asset note, ${fyLabel(fy)}`}>
+        <p className="print-only">Basis: {BASIS_LABEL[data.basis]}.</p>
         <p>A draft prepared from the register, with {data.previous_fy_label} as the comparative. <strong>It is not signed off</strong>; amounts are in rupees.</p>
         <div className="row wrap">
           <span className="muted">{data.year_has_ended ? `Year ended ${fmtDate(data.year_end)}.` : `The year is still running: figures as at ${fmtDate(data.as_at)}. Depreciation is shown for the whole year unless an asset was disposed of.`}</span>
@@ -152,7 +168,7 @@ export default function ScheduleIIINote() {
       </Section>
       <LeftOut data={data} />
       {data.ppe_note.categories.length === 0 && <p className="muted">No asset has figures to show for these two years.</p>}
-      {data.ppe_note.categories.map((c) => <CategoryNote key={c.category} note={c} current={data.fy_label} previous={data.previous_fy_label} />)}
+      {data.ppe_note.categories.map((c) => <CategoryNote key={c.category} note={c} current={data.fy_label} previous={data.previous_fy_label} incomplete={incomplete} />)}
 
       {!hasCwip ? (
         <Section title="Capital work in progress and intangibles under development"><p className="muted">No project is recorded for either year.</p></Section>

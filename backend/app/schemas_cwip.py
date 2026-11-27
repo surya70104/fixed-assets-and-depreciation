@@ -7,6 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.input_types import InputDate
 from app.schemas_assets import Amount
 from app.schemas_depreciation import Money2
 
@@ -19,9 +20,9 @@ class ProjectIn(BaseModel):
     kind: Kind = Field(description="'ppe' = capital work in progress; 'intangible' = intangible assets under development")
     code: str = Field(min_length=1, max_length=60)
     name: str = Field(min_length=1)
-    started_on: dt.date
+    started_on: InputDate
     original_plan_cost: Amount = Field(gt=0, description="The cost in the ORIGINAL plan; it never changes")
-    planned_completion: dt.date = Field(description="The completion date in the ORIGINAL plan; it never changes")
+    planned_completion: InputDate = Field(description="The completion date in the ORIGINAL plan; it never changes")
 
 
 class ProjectOut(BaseModel):
@@ -38,9 +39,9 @@ class ProjectOut(BaseModel):
 
 class CwipEventIn(BaseModel):
     event_type: EventType
-    occurred_on: dt.date
+    occurred_on: InputDate
     amount: Amount | None = Field(default=None, description="spend only")
-    expected_completion: dt.date | None = Field(default=None, description="estimate only")
+    expected_completion: InputDate | None = Field(default=None, description="estimate only")
     expected_cost: Amount | None = Field(default=None, description="estimate only, optional")
     asset_id: int | None = Field(default=None, description="capitalise only: the register asset it became")
     note: str | None = Field(default=None, description="The reason: required for suspend, estimate and write_off")
@@ -52,9 +53,9 @@ class CwipCorrectionIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     correction_reason: str
     void: bool = False
-    occurred_on: dt.date | None = None
+    occurred_on: InputDate | None = None
     amount: Amount | None = None
-    expected_completion: dt.date | None = None
+    expected_completion: InputDate | None = None
     expected_cost: Amount | None = None
     asset_id: int | None = None
     note: str | None = None

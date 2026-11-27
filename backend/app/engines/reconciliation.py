@@ -81,6 +81,10 @@ class ClassFigures:
     ledger_expense: Decimal | None = None  # depreciation expense mapped to THIS class
     ledger_proceeds: Decimal | None = None  # disposal proceeds mapped to this class
     ledger_cwip: Decimal | None = None  # CWIP mapped to this class
+    # A revaluation moves the gross block too, so the ledger's debits and credits contain it. These are the register's
+    # changes in GROSS amount from revaluations, asset by asset, split by direction (both held as positive figures).
+    revaluation_increase: Decimal = Decimal(0)
+    revaluation_decrease: Decimal = Decimal(0)
 
 
 @dataclass(frozen=True)
@@ -250,8 +254,11 @@ def reconcile(
 
         # ---- 3a. additions vs the ledger's capex --------------------------------------------------------------------
         if c.ledger_additions is not None:
-            out.compare(check=CHECK_ADDITIONS, class_id=c.class_id, label=f"{c.class_code} - additions", item="additions",
-                        register=c.additions, ledger=c.ledger_additions, finding_type=F_ADDITIONS, subject=subject,
+            out.compare(check=CHECK_ADDITIONS, class_id=c.class_id,
+                        label=f"{c.class_code} - additions" + (
+                            f" (register includes revaluation increases of {_inr(c.revaluation_increase)})" if c.revaluation_increase else ""),
+                        item="additions", register=c.additions + c.revaluation_increase, ledger=c.ledger_additions,
+                        finding_type=F_ADDITIONS, subject=subject,
                         message_if_higher="Register additions exceed the ledger's capital expenditure by {amount}: capital "
                                           "expenditure written off, or additions not yet capitalised in the ledger",
                         message_if_lower="Ledger capital expenditure exceeds register additions by {amount}: revenue expenditure "
@@ -264,7 +271,7 @@ def reconcile(
 
         # ---- 4b. disposals vs the ledger -----------------------------------------------------------------------------
         if c.ledger_disposal_cost is not None:
-            if c.disposal_count == 0 and c.ledger_disposal_cost != ZERO:
+            if c.disposal_count == 0 and c.revaluation_decrease == ZERO and c.ledger_disposal_cost != ZERO:
                 key = f"{CHECK_DISPOSALS}:disposal_credit:class-{c.class_id}"
                 msg = (f"The ledger credits {_inr(c.ledger_disposal_cost)} to the gross block for disposals, but the register "
                        "records no disposal in the year")
@@ -276,8 +283,10 @@ def reconcile(
                                          {"ledger_disposal_cost": str(_q(c.ledger_disposal_cost)),
                                           "difference": str(_q(c.disposal_cost - c.ledger_disposal_cost))}))
             else:
-                out.compare(check=CHECK_DISPOSALS, class_id=c.class_id, label=f"{c.class_code} - cost of disposals",
-                            item="disposal_cost", register=c.disposal_cost, ledger=c.ledger_disposal_cost,
+                out.compare(check=CHECK_DISPOSALS, class_id=c.class_id,
+                            label=f"{c.class_code} - cost of disposals" + (
+                                f" (register includes revaluation decreases of {_inr(c.revaluation_decrease)})" if c.revaluation_decrease else ""),
+                            item="disposal_cost", register=c.disposal_cost + c.revaluation_decrease, ledger=c.ledger_disposal_cost,
                             finding_type=F_DISPOSAL_COST, subject=subject,
                             message_if_higher="Register disposals (at cost) exceed the ledger's credits by {amount}",
                             message_if_lower="Ledger disposal credits exceed the register's disposals (at cost) by {amount}",

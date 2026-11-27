@@ -147,7 +147,10 @@ def sync_class(db: Session, entity_id: int, asset_class_id: int, user_id: int | 
     assets = list(db.scalars(select(Asset).where(Asset.asset_class_id == asset_class_id).order_by(Asset.code)))
     revalued: dict[int, dict[int, dt.date]] = defaultdict(dict)  # fy -> {asset id: date}
     if cls.asset_category == "ppe":
-        for asset in assets:
+        # only assets with a revaluation need their events read: reading every asset's made each new entry slower than the last
+        candidates = set(db.scalars(select(AssetEvent.asset_id).join(Asset, Asset.id == AssetEvent.asset_id).where(
+            Asset.asset_class_id == asset_class_id, AssetEvent.event_type == "revalue").distinct()))
+        for asset in (a for a in assets if a.id in candidates):
             for e in effective_events(db, asset.id):
                 if e.event_type == "revalue":
                     revalued[fy_year_of(e.occurred_on, month)][asset.id] = e.occurred_on

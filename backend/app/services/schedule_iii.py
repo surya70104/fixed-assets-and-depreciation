@@ -147,11 +147,13 @@ def ppe_note(db: Session, entity_id: int, fy_start_year: int, basis: str) -> Ppe
                 continue
             getattr(movements[asset.asset_class_id], which).add_line(result.line)
 
+    affected = {item.class_code for item in left_out}
     categories: list[CategoryNote] = []
     problems: list[str] = []
     for category in CATEGORIES:
         chosen = sorted((m for m in movements.values() if classes[m.asset_class_id].asset_category == category
-                         and not (m.current.is_empty and m.previous.is_empty)), key=lambda m: m.class_code)
+                         and (m.class_code in affected or not (m.current.is_empty and m.previous.is_empty))),
+                        key=lambda m: m.class_code)
         if not chosen:
             continue
         total_current, total_previous = Movement(), Movement()

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -55,7 +55,9 @@ def remove_mapping(mapping_id: int, db: Db, _: Writer) -> None:
 
 # ------------------------------------------------------------------------------------------------ the TB view -------
 @router.get("/spine/trial-balance", response_model=TrialBalanceOut, tags=["Reconciliation"])
-def view_trial_balance(entity_id: int, fy_start_year: int, db: Db, provider: Provider, _: User) -> TrialBalanceOut:
+def view_trial_balance(
+    entity_id: int, fy_start_year: Annotated[int, Query(ge=1990, le=2200)], db: Db, provider: Provider, _: User,
+) -> TrialBalanceOut:
     """The LOCKED Trial Balance the reconciliation would use, with each account's current mapping beside it. An unlocked
     Trial Balance is refused (409)."""
     entity = get_entity(db, entity_id)

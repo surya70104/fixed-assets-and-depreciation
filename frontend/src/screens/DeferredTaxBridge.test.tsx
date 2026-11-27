@@ -62,6 +62,14 @@ describe("Deferred tax bridge", () => {
     expect(screen.getByText("Not available")).toBeInTheDocument();
   });
 
+  it("adds up the books net block of a class that sits in two tax blocks", async () => {
+    open({ "GET /api/deferred-tax": bridge({ lines: [line(), line({ block_class_code: "FURNITURE",
+      classes: [{ class_code: "PM", class_name: "Plant and machinery", book_opening: "0.00", book_closing: "100000.50" }] })] }) });
+    const table = await screen.findByRole("table", { name: "Books net block by class" });
+    expect(within(table).getByText("₹10,00,000.50")).toBeInTheDocument();
+    expect(within(table).getByText("PM_GENERAL, FURNITURE")).toBeInTheDocument();
+  });
+
   it("opens a block to show the assets behind it", async () => {
     open();
     await userEvent.click(await screen.findByRole("button", { name: "Details of PM_GENERAL" }));

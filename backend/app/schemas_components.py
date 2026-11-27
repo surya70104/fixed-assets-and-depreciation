@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.input_types import InputDate
 from app.schemas_assets import Amount
 from app.schemas_depreciation import Money2
 
@@ -16,7 +17,7 @@ ComponentState = Literal["not_assessed", "componentised", "assessed_not_signific
 class ComponentPolicyIn(BaseModel):
     entity_id: int
     asset_class_id: int
-    effective_from: dt.date
+    effective_from: InputDate
     cost_threshold: Amount = Field(description="An asset of this class costing MORE than this must be assessed for components")
     part_pct_guidance: Annotated[Decimal, Field(gt=0, le=100, decimal_places=2)] | None = Field(
         default=None, description="Guidance only: the share of total cost at which the company treats a part as worth looking at")

@@ -208,6 +208,7 @@ export default function CaroPack() {
   return (
     <div className="stack">
       <Section title={`CARO 2020, clause 3(i) pack, ${fyLabel(fy)}`}>
+        <p className="print-only">Basis: {BASIS_LABEL[pack.basis]}.</p>
         <p>The facts behind the five questions about fixed assets. <strong>This is not the audit report</strong>, and the app does not decide the answers. "No gaps found" means only that the checks here found nothing.</p>
         <div className="row wrap">
           <span className="muted">{pack.year_has_ended ? `Year ended ${fmtDate(pack.year_end)}.` : `The year is still running: figures as at ${fmtDate(pack.as_at)}.`}</span>

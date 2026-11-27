@@ -350,3 +350,32 @@ class TestShapeAndPurity:
         c = matched(cls(additions=D("100000")), ledger_additions=D("100000"), ledger_disposal_cost=D(0), ledger_proceeds=D(0))
         r = run([c], [asset("A", 1, additions=D("100000"))], entity=EntityLedgers(cwip=D(0)), config=cfg("10000"))
         assert r.findings == ()
+
+
+# ============================================================================== revaluations in the gross block ====
+class TestRevaluationInTheMovement:
+    """Stage 15: a ledger's debits and credits to the gross block include revaluations; they used to be reported as
+    additions or disposals that never reached the register."""
+
+    def test_an_increase_is_part_of_the_debits(self):
+        c = matched(cls(additions=D("400000"), revaluation_increase=D("1800000")),
+                    ledger_additions=D("2200000"), ledger_disposal_cost=D(0))
+        result = run([c])
+        line = lines(result, "ADDITIONS", "additions")[0]
+        assert line.status == "matched" and line.register_amount == D("2200000")
+        assert "revaluation increases of" in line.subject_label and "ADDITIONS_DIFFERENCE" not in types(result)
+
+    def test_a_decrease_with_no_disposal_is_part_of_the_credits(self):
+        result = run([matched(cls(revaluation_decrease=D("250000")), ledger_additions=D(0), ledger_disposal_cost=D("250000"))])
+        line = lines(result, "DISPOSALS", "disposal_cost")[0]
+        assert line.status == "matched" and "revaluation decreases of" in line.subject_label
+        assert not {"LEDGER_DISPOSAL_WITHOUT_REGISTER", "DISPOSAL_COST_DIFFERENCE"} & set(types(result))
+
+    def test_a_real_difference_is_still_found_beside_a_revaluation(self):
+        c = matched(cls(additions=D("400000"), revaluation_increase=D("1800000"), revaluation_decrease=D("100000")),
+                    ledger_additions=D("2250000"), ledger_disposal_cost=D("130000"))
+        result = run([c])
+        assert lines(result, "ADDITIONS", "additions")[0].difference == D("-50000")
+        assert lines(result, "DISPOSALS", "disposal_cost")[0].difference == D("-30000")
+        assert {"ADDITIONS_DIFFERENCE", "DISPOSAL_COST_DIFFERENCE"} <= set(types(result))
+

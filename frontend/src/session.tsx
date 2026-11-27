@@ -8,7 +8,16 @@ export const ROLE_OPTIONS = [
   { id: 3, role: "read_only", label: "Viewer (id 3)" },
 ] as const;
 
-export const FY_OPTIONS = [2025, 2026] as const;
+const FIRST_YEAR = 2025;
+
+/** The financial year (April to March) a date falls in: 2026 means 2026-27. */
+export function currentFinancialYear(today: Date = new Date()): number {
+  return today.getMonth() >= 3 ? today.getFullYear() : today.getFullYear() - 1;
+}
+export function financialYears(today: Date = new Date()): number[] {
+  const last = Math.max(currentFinancialYear(today), FIRST_YEAR + 1);
+  return Array.from({ length: last - FIRST_YEAR + 1 }, (_, i) => FIRST_YEAR + i);
+}
 
 interface SessionValue {
   userId: number;
@@ -44,7 +53,7 @@ function recall(key: string): string | null {
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [userId, setUserIdState] = useState<number>(() => Number(recall("oak.userId")) || 1);
-  const [fy, setFyState] = useState<number>(() => Number(recall("oak.fy")) || 2026);
+  const [fy, setFyState] = useState<number>(() => Number(recall("oak.fy")) || currentFinancialYear());
   const [entityId, setEntityIdState] = useState<number | null>(() => Number(recall("oak.entityId")) || null);
   const [me, setMe] = useState<Me | null>(null);
   const [meError, setMeError] = useState<string | null>(null);

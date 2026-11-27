@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.input_types import InputDate
 from app.schemas_depreciation import Money2
 
 DiscrepancyType = Literal["missing", "location", "quantity", "condition", "other"]
@@ -17,7 +18,7 @@ TreatmentStatus = Literal["in_progress", "dealt_with"]
 class ProgrammeIn(BaseModel):
     entity_id: int
     name: str = Field(min_length=1, max_length=120)
-    cycle_start: dt.date
+    cycle_start: InputDate
     cycle_months: int = Field(ge=1, le=120, description="The length of the cycle. There is no default")
     note: str | None = None
 
@@ -35,7 +36,7 @@ class ProgrammeOut(BaseModel):
 
 class AddAssetsIn(BaseModel):
     asset_ids: list[int] = Field(min_length=1)
-    planned_by: dt.date | None = Field(default=None, description="Optional: the date by which these should be checked")
+    planned_by: InputDate | None = Field(default=None, description="Optional: the date by which these should be checked")
 
 
 class AddAssetsOut(BaseModel):
@@ -44,7 +45,7 @@ class AddAssetsOut(BaseModel):
 
 class VerificationIn(BaseModel):
     verified_by: str = Field(min_length=1, max_length=200, description="The person who physically checked the asset")
-    verified_on: dt.date
+    verified_on: InputDate
     found: bool
     observed_location: str | None = None
     observed_quantity: Annotated[Decimal, Field(ge=0, decimal_places=3)] | None = None
@@ -78,7 +79,7 @@ class TreatmentIn(BaseModel):
     status: TreatmentStatus
     action_note: str
     books_adjusted: bool = False
-    treated_on: dt.date
+    treated_on: InputDate
 
 
 class TreatmentOut(BaseModel):

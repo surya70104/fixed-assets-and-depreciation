@@ -1,4 +1,4 @@
-import { FY_OPTIONS, ROLE_OPTIONS, useSession } from "../session";
+import { financialYears, ROLE_OPTIONS, useSession } from "../session";
 import { fyLabel } from "../format";
 
 export default function TopBar() {
@@ -26,7 +26,7 @@ export default function TopBar() {
         <label>
           <span>Financial year</span>
           <select aria-label="Financial year" value={fy} onChange={(e) => setFy(Number(e.target.value))}>
-            {FY_OPTIONS.map((y) => <option key={y} value={y}>{fyLabel(y)}</option>)}
+            {financialYears().map((y) => <option key={y} value={y}>{fyLabel(y)}</option>)}
           </select>
         </label>
         <div className={`who ${meError ? "bad" : ""}`} aria-live="polite">

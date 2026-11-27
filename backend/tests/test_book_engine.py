@@ -380,4 +380,10 @@ class TestInputsAndPurity:
                 imported |= {a.name.split(".")[0] for a in node.names}
             elif isinstance(node, ast.ImportFrom) and node.module:
                 imported.add(node.module if node.module.startswith("app.") else node.module.split(".")[0])
-        assert imported <= {"__future__", "datetime", "dataclasses", "decimal", "typing", "app.money"}, imported
+        assert imported <= {"__future__", "datetime", "dataclasses", "decimal", "typing", "app.money", "app.limits"}, imported
+        # app.limits is allowed only because it is plain values itself
+        import app.limits
+
+        plain = {n.module if isinstance(n, ast.ImportFrom) else a.name for n in ast.walk(ast.parse(
+            Path(app.limits.__file__).read_text(encoding="utf-8"))) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
+        assert plain <= {"__future__", "datetime", "decimal"}, plain

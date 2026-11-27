@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.input_types import InputDate
 from app.schemas_property import CaroTitleRow, RevaluationReportOut
 
 CaroStatus = Literal["applicable", "exempt", "not_assessed"]
@@ -138,4 +139,4 @@ class BenamiIn(BaseModel):
     disclosed_in_financial_statements: bool | None = None
     representation_reference: str = Field(description="Which representation letter or document says so")
     represented_by: str
-    represented_on: dt.date
+    represented_on: InputDate
