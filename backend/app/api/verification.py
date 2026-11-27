@@ -18,7 +18,7 @@ from app.services import components
 from app.services import verification as service
 
 router = APIRouter(prefix="/api/verification", tags=["Verification"])
-Db = Annotated[Session, Depends(get_db)]
+Db = Annotated[Session, Depends(get_db, scope="function")]
 User = Annotated[AppUser, Depends(current_user)]
 Writer = Annotated[AppUser, Depends(writer)]
 

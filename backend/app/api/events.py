@@ -16,7 +16,7 @@ from app.services.assets import get_asset
 from app.services.events import EventData
 
 router = APIRouter(prefix="/api")
-Db = Annotated[Session, Depends(get_db)]
+Db = Annotated[Session, Depends(get_db, scope="function")]
 
 
 def _out(event: AssetEvent, replaced_by: dict[int, int]) -> EventOut:

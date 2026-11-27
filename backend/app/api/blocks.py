@@ -14,7 +14,7 @@ from app.schemas_assets import BlockCreate, BlockOut, BlockPatch, FindingOut
 from app.services import blocks as service
 
 router = APIRouter(prefix="/api")
-Db = Annotated[Session, Depends(get_db)]
+Db = Annotated[Session, Depends(get_db, scope="function")]
 
 
 @router.post("/blocks", response_model=BlockOut, status_code=201, tags=["Blocks"])

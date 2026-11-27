@@ -16,7 +16,7 @@ from app.schemas_depreciation import (
 from app.services import book_depreciation as service
 
 router = APIRouter(prefix="/api", tags=["Book depreciation"])
-Db = Annotated[Session, Depends(get_db)]
+Db = Annotated[Session, Depends(get_db, scope="function")]
 User = Annotated[AppUser, Depends(current_user)]
 FyYear = Annotated[int, Query(ge=1990, le=2200, description="2026 means financial year 2026-27 (1 Apr 2026 - 31 Mar 2027)")]
 BasisName = Literal["schedule_ii", "ind_as"]

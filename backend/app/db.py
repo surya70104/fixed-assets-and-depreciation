@@ -21,7 +21,9 @@ def get_sessionmaker() -> sessionmaker[Session]:
 
 
 def get_db() -> Iterator[Session]:
-    """FastAPI dependency: one session per request; commit on success, roll back on error."""
+    """FastAPI dependency: one session per request; commit on success, roll back on error.
+
+    Always declare it with scope="function": FastAPI's default would run the commit AFTER the reply has been sent."""
     session = get_sessionmaker()()
     try:
         yield session

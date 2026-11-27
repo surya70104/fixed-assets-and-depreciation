@@ -16,7 +16,7 @@ from app.services import verification
 from app.services.assets import AssetData, BasisData, ComponentData, ComponentOpeningData, OpeningBalanceData
 
 router = APIRouter(prefix="/api")
-Db = Annotated[Session, Depends(get_db)]
+Db = Annotated[Session, Depends(get_db, scope="function")]
 
 
 def asset_out(db: Session, asset: Asset) -> AssetOut:

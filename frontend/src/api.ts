@@ -8,6 +8,7 @@ import type {
   CwipEvent, CwipReport,
   BasisReviewReport, BasisRevision,
   CaroBenamiEntry, CaroPack, CaroStatus,
+  ScheduleIII,
 } from "./types";
 
 export class ApiError extends Error {
@@ -138,6 +139,8 @@ export const api = {
   recheckBasisReviews: (entityId: number, fy: number) =>
     request<BasisReviewReport>("POST", `/api/basis-reviews/recheck${qs({ entity_id: entityId, fy_start_year: fy })}`),
 
+  scheduleIII: (entityId: number, fy: number, basis: BasisName | null) =>
+    get<ScheduleIII>("/api/schedule-iii", { entity_id: entityId, fy_start_year: fy, basis }),
   caroPack: (entityId: number, fy: number, basis: BasisName | null) =>
     get<CaroPack>("/api/caro-pack", { entity_id: entityId, fy_start_year: fy, basis }),
   setCaroStatus: (entityId: number, body: { caro_status: CaroStatus; caro_basis: string | null }) =>

@@ -27,7 +27,9 @@ describe("App frame", () => {
     const m = mockApi(routes);
     render(<App />);
     await userEvent.click(await screen.findByRole("button", { name: /Outputs/ }));
-    expect(await screen.findByText(/deferred tax bridge are not built yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/deferred tax bridge is not built yet/)).toBeInTheDocument();
+    await waitFor(() => expect(m.callsTo("GET", "/api/schedule-iii").length).toBeGreaterThan(0));
+    await userEvent.click(screen.getByRole("button", { name: "CARO 3(i) pack" }));
     await waitFor(() => expect(m.callsTo("GET", "/api/caro-pack").length).toBeGreaterThan(0));
   });
 

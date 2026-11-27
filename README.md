@@ -3,7 +3,7 @@
 One asset, three ledgers (Schedule II, Ind AS, income-tax block), and every statutory output generated from them.
 See `STAGE_0_ANALYSIS.md` for the plan and `docs/UNRESOLVED_QUESTIONS_REGISTER.md` for the researched open questions.
 
-**Status: Pass 1 (Stages 1-7) and Stages 8-12 (component accounting, physical verification, revaluation/impairment and title deeds, capital work in progress, CARO 3(i) pack) complete, with freehold land. Stages 13-15 (Schedule III note, deferred tax, the rest of Outputs and hardening) are not built yet. See the `docs/*_CONVENTIONS.md` files.**
+**Status: Pass 1 (Stages 1-7) and Stages 8-13 (component accounting, physical verification, revaluation/impairment and title deeds, capital work in progress, CARO 3(i) pack, Schedule III note) complete, with freehold land. Stages 14-15 (deferred tax bridge, the rest of Outputs and hardening) are not built yet. See the `docs/*_CONVENTIONS.md` files.**
 
 ## What is in the folder
 | Path | What it is |

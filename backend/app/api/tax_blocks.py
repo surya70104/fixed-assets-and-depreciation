@@ -17,7 +17,7 @@ from app.schemas_tax import (
 from app.services import tax_block as service
 
 router = APIRouter(prefix="/api", tags=["Tax blocks"])
-Db = Annotated[Session, Depends(get_db)]
+Db = Annotated[Session, Depends(get_db, scope="function")]
 
 
 def _out(outcome: service.BlockOutcome) -> BlockComputeOut:

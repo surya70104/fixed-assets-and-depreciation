@@ -19,7 +19,7 @@ router = APIRouter(prefix="/api")
 
 
 @router.get("/health", response_model=HealthOut)
-def health(db: Annotated[Session, Depends(get_db)]) -> HealthOut:
+def health(db: Annotated[Session, Depends(get_db, scope="function")]) -> HealthOut:
     db.execute(text("SELECT 1"))
     return HealthOut(status="ok", database="ok")
 
@@ -32,7 +32,7 @@ def me(user: Annotated[AppUser, Depends(current_user)]) -> AppUser:
 
 @router.get("/rule-sets/{set_code}/rules", response_model=list[RuleOut])
 def list_rules(
-    set_code: str, on: dt.date, db: Annotated[Session, Depends(get_db)], _: Annotated[AppUser, Depends(current_user)],
+    set_code: str, on: dt.date, db: Annotated[Session, Depends(get_db, scope="function")], _: Annotated[AppUser, Depends(current_user)],
 ) -> list[RuleOut]:
     """Every rule of the sealed edition that applies on a date, with its citation (used for dropdowns and to show the law in force)."""
     try:
@@ -47,7 +47,7 @@ def lookup_rule(
     set_code: str,
     class_code: str,
     on: dt.date,
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     _: Annotated[AppUser, Depends(current_user)],
 ) -> RuleOut:
     """Which rule applies on a date, and where it comes from (the edition and its citation)."""
@@ -59,13 +59,13 @@ def lookup_rule(
 
 
 @router.get("/entities", response_model=list[EntityOut])
-def list_entities(db: Annotated[Session, Depends(get_db)], _: Annotated[AppUser, Depends(current_user)]) -> list[Entity]:
+def list_entities(db: Annotated[Session, Depends(get_db, scope="function")], _: Annotated[AppUser, Depends(current_user)]) -> list[Entity]:
     return list(db.scalars(select(Entity).order_by(Entity.code)))
 
 
 @router.post("/entities", response_model=EntityOut, status_code=201)
 def create_entity(
-    body: EntityCreate, db: Annotated[Session, Depends(get_db)], _: Annotated[AppUser, Depends(writer)]
+    body: EntityCreate, db: Annotated[Session, Depends(get_db, scope="function")], _: Annotated[AppUser, Depends(writer)]
 ) -> Entity:
     entity = Entity(**body.model_dump())
     db.add(entity)

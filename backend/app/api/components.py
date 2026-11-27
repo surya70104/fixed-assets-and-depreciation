@@ -18,7 +18,7 @@ from app.services import components as service
 from app.services.assets import get_asset, get_entity
 
 router = APIRouter(prefix="/api", tags=["Components"])
-Db = Annotated[Session, Depends(get_db)]
+Db = Annotated[Session, Depends(get_db, scope="function")]
 User = Annotated[AppUser, Depends(current_user)]
 Writer = Annotated[AppUser, Depends(writer)]
 

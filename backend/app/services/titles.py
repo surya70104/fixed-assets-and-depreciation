@@ -166,6 +166,20 @@ def caro_rows(rows: list[PropertyRow], as_at: dt.date) -> list[dict]:
     } for p in not_in_company_name(rows)]
 
 
+def schedule_iii_rows(rows: list[PropertyRow]) -> list[dict]:
+    """The Schedule III table: one row for each property not held in the company's name."""
+    return [{
+        "asset_code": p.asset.code, "bs_line_item": p.answer.bs_line_item, "description": p.answer.property_description,
+        "gross_carrying_value": p.gross_carrying_value, "held_in_name_of": p.answer.title_holder,
+        "related_party": RELATED_LABEL[p.answer.related_party], "held_since": p.answer.held_since, "reason": p.answer.reason,
+    } for p in not_in_company_name(rows)]
+
+
+def value_notes(rows: list[PropertyRow]) -> list[str]:
+    """Where a gross carrying value could not be taken from the books, say so."""
+    return [f"{p.asset.code}: {p.value_note}." for p in rows if p.value_note]
+
+
 def _gross_value(db: Session, asset: Asset, fy_start_year: int, basis: str) -> tuple[Decimal, str | None]:
     """Gross carrying value at the year end on the chosen basis, parts included. Falls back to the recorded cost, and says so."""
     from app.services.book_depreciation import compute_asset

@@ -20,7 +20,7 @@ from app.services import caro
 from app.services.assets import get_entity
 
 router = APIRouter(prefix="/api", tags=["CARO 3(i)"])
-Db = Annotated[Session, Depends(get_db)]
+Db = Annotated[Session, Depends(get_db, scope="function")]
 User = Annotated[AppUser, Depends(current_user)]
 Writer = Annotated[AppUser, Depends(writer)]
 FyYear = Annotated[int, Query(ge=1990, le=2200, description="2026 means financial year 2026-27")]

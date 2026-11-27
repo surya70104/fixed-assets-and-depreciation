@@ -21,7 +21,7 @@ from app.services import reconciliation as service
 from app.services.assets import get_entity
 
 router = APIRouter(prefix="/api")
-Db = Annotated[Session, Depends(get_db)]
+Db = Annotated[Session, Depends(get_db, scope="function")]
 Provider = Annotated[TrialBalanceProvider, Depends(get_trial_balance_provider)]
 User = Annotated[AppUser, Depends(current_user)]
 Writer = Annotated[AppUser, Depends(writer)]

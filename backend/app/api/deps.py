@@ -18,7 +18,7 @@ WRITE_ROLES = {"preparer", "reviewer"}
 
 
 def current_user(
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
     x_user_id: Annotated[int | None, Header()] = None,
 ) -> AppUser:
     if x_user_id is None:

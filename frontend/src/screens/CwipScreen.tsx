@@ -87,21 +87,23 @@ export default function CwipScreen() {
   );
 }
 
-function Ageing({ report, basis, setBasis }: { report: CwipReport; basis: AgeingBasis; setBasis: (b: AgeingBasis) => void }) {
+export function Ageing({ report, basis, setBasis, title = "Ageing (Schedule III)" }: { report: CwipReport; basis: AgeingBasis; setBasis?: (b: AgeingBasis) => void; title?: string }) {
   return (
-    <Section title="Ageing (Schedule III)" actions={
+    <Section title={title} actions={setBasis && (
       <select aria-label="Ageing basis" value={basis} onChange={(e) => setBasis(e.target.value as AgeingBasis)}>
         <option value="spend_date">Age from each spending date</option>
         <option value="project_start">Age from project start date</option>
       </select>
-    }>
+    )}>
       <div className="stack">
-        <Banner tone="warn" title="Which date starts the ageing is not confirmed">
-          These tables age amounts {BASIS_LABEL[basis]}. Switch above to see the other way. Ask a Chartered Accountant which one the company should use before relying on either.
-        </Banner>
+        {setBasis && (
+          <Banner tone="warn" title="Which date starts the ageing is not confirmed">
+            These tables age amounts {BASIS_LABEL[basis]}. Switch above to see the other way. Ask a Chartered Accountant which one the company should use before relying on either.
+          </Banner>
+        )}
         {report.ageing.filter((t) => t.basis === basis).map((t) => (
           <div key={t.kind} className="table-wrap">
-            <table aria-label={`Ageing: ${KIND_LABEL[t.kind]}`}>
+            <table aria-label={`${setBasis ? "Ageing" : "Comparative ageing"}: ${KIND_LABEL[t.kind]}`}>
               <thead><tr><th>{KIND_LABEL[t.kind]}</th>{BUCKETS.map((b) => <th key={b.key} className="r">{b.label}</th>)}<th className="r">Total</th></tr></thead>
               <tbody>
                 {t.rows.map((r) => (
@@ -120,12 +122,12 @@ function Ageing({ report, basis, setBasis }: { report: CwipReport; basis: Ageing
   );
 }
 
-function CompletionSchedule({ report }: { report: CwipReport }) {
+export function CompletionSchedule({ report, title = "Completion schedule: overdue or over the original cost" }: { report: CwipReport; title?: string }) {
   return (
-    <Section title="Completion schedule: overdue or over the original cost">
+    <Section title={title}>
       {report.completion_schedule.length === 0 ? <p className="muted">No open project is overdue or over its original cost.</p> : (
         <div className="table-wrap">
-          <table aria-label="Completion schedule">
+          <table aria-label={title.startsWith("Completion schedule, comparative") ? "Comparative completion schedule" : "Completion schedule"}>
             <thead><tr><th>Project</th><th>Why</th><th>Original plan</th><th>Now expected</th>{BUCKETS.map((b) => <th key={b.key} className="r">To be completed in: {b.label.toLowerCase()}</th>)}</tr></thead>
             <tbody>
               {report.completion_schedule.map((r) => (

@@ -17,7 +17,7 @@ from app.services import basis_history, basis_review
 from app.services.assets import get_asset
 
 router = APIRouter(prefix="/api", tags=["Basis changes and yearly review"])
-Db = Annotated[Session, Depends(get_db)]
+Db = Annotated[Session, Depends(get_db, scope="function")]
 User = Annotated[AppUser, Depends(current_user)]
 Writer = Annotated[AppUser, Depends(writer)]
 FyYear = Annotated[int, Query(ge=1990, le=2200, description="2026 means financial year 2026-27")]

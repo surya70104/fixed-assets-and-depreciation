@@ -19,7 +19,7 @@ from app.services import revaluation, titles
 from app.services.assets import get_asset
 
 router = APIRouter(prefix="/api")
-Db = Annotated[Session, Depends(get_db)]
+Db = Annotated[Session, Depends(get_db, scope="function")]
 User = Annotated[AppUser, Depends(current_user)]
 Writer = Annotated[AppUser, Depends(writer)]
 FyYear = Annotated[int, Query(ge=1990, le=2200, description="2026 means financial year 2026-27")]
@@ -73,13 +73,8 @@ def title_deed_report(entity_id: int, fy_start_year: FyYear, basis: BasisName, d
         asset_id=p.asset.id, asset_code=p.asset.code, description=p.asset.description, class_code=p.class_code,
         gross_carrying_value=p.gross_carrying_value, value_note=p.value_note,
         answer=TitleDeedOut.model_validate(p.answer) if p.answer else None) for p in rows]
-    failures = titles.not_in_company_name(rows)
     caro = [CaroTitleRow(**row) for row in titles.caro_rows(rows, as_at)]
-    schedule_iii = [ScheduleIiiTitleRow(
-        asset_code=p.asset.code, bs_line_item=p.answer.bs_line_item, description=p.answer.property_description,
-        gross_carrying_value=p.gross_carrying_value, held_in_name_of=p.answer.title_holder,
-        related_party=titles.RELATED_LABEL[p.answer.related_party], held_since=p.answer.held_since, reason=p.answer.reason)
-        for p in failures]
+    schedule_iii = [ScheduleIiiTitleRow(**row) for row in titles.schedule_iii_rows(rows)]
     return TitleDeedReportOut(
         fy_start_year=fy_start_year, basis=basis, as_at=as_at, properties=listed,
         unanswered=[p.asset.code for p in rows if p.answer is None], caro_rows=caro, schedule_iii_rows=schedule_iii)

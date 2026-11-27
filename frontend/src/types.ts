@@ -473,3 +473,26 @@ export interface CaroPack {
   benami: (CaroLimb & { latest: CaroBenamiEntry | null; history_count: number }) | null;
 }
 
+export type AssetCategory3 = "ppe" | "rou" | "intangible";
+export interface Movement {
+  assets: number; gross_opening: string; additions: string; gross_revaluation: string; gross_disposals: string; gross_closing: string;
+  accumulated_opening: string; charge: string; impairment: string; accumulated_disposals: string; accumulated_revaluation: string;
+  accumulated_closing: string; net_opening: string; net_closing: string;
+}
+export interface PpeCategoryNote {
+  category: AssetCategory3;
+  classes: { asset_class_id: number; class_code: string; class_name: string; current: Movement; previous: Movement }[];
+  total_current: Movement; total_previous: Movement;
+}
+export interface ScheduleIII {
+  entity_id: number; fy_start_year: number; fy_label: string; previous_fy_label: string; year_end: string; as_at: string;
+  year_has_ended: boolean; basis: BasisName; statements_basis: BasisName; framework: string; open_points: string[];
+  ppe_note: {
+    categories: PpeCategoryNote[];
+    left_out: { year: "current" | "previous"; asset_id: number; asset_code: string; description: string; class_code: string; recorded_cost: string; reason: string }[];
+    problems: string[];
+  };
+  cwip: CwipReport; cwip_previous: CwipReport;
+  title_deeds: { as_at: string; immovable_classes: number; properties: number; unanswered: string[]; rows: TitleDeedReport["schedule_iii_rows"]; disputes: string[] };
+}
+

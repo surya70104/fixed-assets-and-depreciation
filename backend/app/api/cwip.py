@@ -18,7 +18,7 @@ from app.schemas_cwip import (
 from app.services import cwip as service
 
 router = APIRouter(prefix="/api", tags=["CWIP"])
-Db = Annotated[Session, Depends(get_db)]
+Db = Annotated[Session, Depends(get_db, scope="function")]
 User = Annotated[AppUser, Depends(current_user)]
 Writer = Annotated[AppUser, Depends(writer)]
 FyYear = Annotated[int, Query(ge=1990, le=2200, description="2026 means financial year 2026-27")]
@@ -34,7 +34,7 @@ def _add(total: dict[str, Decimal], extra: dict[str, Decimal]) -> None:
         total[key] += extra[key]
 
 
-def _report(db: Session, entity_id: int, fy_start_year: int) -> CwipReportOut:
+def report_out(db: Session, entity_id: int, fy_start_year: int) -> CwipReportOut:
     r = service.report(db, entity_id, fy_start_year)
     projects = []
     for v in r.projects:
@@ -96,7 +96,7 @@ def _event_out(row: CwipEvent, replaced: dict[int, int]) -> CwipEventOut:
 @router.get("/cwip", response_model=CwipReportOut)
 def cwip_report(entity_id: int, fy_start_year: FyYear, db: Db, _: User) -> CwipReportOut:
     """Projects as at the year end (or today), the ageing tables on BOTH ageing bases, and the completion schedule."""
-    return _report(db, entity_id, fy_start_year)
+    return report_out(db, entity_id, fy_start_year)
 
 
 @router.post("/cwip", response_model=ProjectOut, status_code=201)
@@ -108,7 +108,7 @@ def create_project(body: ProjectIn, db: Db, user: Writer) -> CwipProject:
 def recheck(entity_id: int, fy_start_year: FyYear, db: Db, user: Writer) -> CwipReportOut:
     """Bring the findings up to date (needed when a project becomes overdue simply because time has passed)."""
     service.sync_entity(db, entity_id, user.id)
-    return _report(db, entity_id, fy_start_year)
+    return report_out(db, entity_id, fy_start_year)
 
 
 @router.delete("/cwip/{project_id}", status_code=204)
