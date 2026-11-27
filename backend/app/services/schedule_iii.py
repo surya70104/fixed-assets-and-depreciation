@@ -112,7 +112,7 @@ class PpeNote:
     problems: list[str]  # a failed arithmetic or continuity check
 
 
-def _why_left_out(row, result, basis: str, year_end: dt.date) -> str | None:
+def why_left_out(row, result, basis: str, year_end: dt.date) -> str | None:
     """None when the asset's figures are in the totals."""
     if row.error:
         return f"its figures cannot be worked out: {row.error}"
@@ -141,7 +141,7 @@ def ppe_note(db: Session, entity_id: int, fy_start_year: int, basis: str) -> Ppe
             if (asset.acquired_on and asset.acquired_on > end) or (asset.disposed_on and asset.disposed_on < start):
                 continue  # not held at any time in that year
             result = next((r for r in row.results if r.basis == basis), None)
-            reason = _why_left_out(row, result, basis, end)
+            reason = why_left_out(row, result, basis, end)
             if reason:
                 left_out.append(LeftOut(which, asset.id, asset.code, asset.description, row.class_code, asset.cost, reason))
                 continue

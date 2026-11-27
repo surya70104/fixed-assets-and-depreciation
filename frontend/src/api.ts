@@ -9,6 +9,7 @@ import type {
   BasisReviewReport, BasisRevision,
   CaroBenamiEntry, CaroPack, CaroStatus,
   ScheduleIII,
+  DeferredTaxBridge, DeferredTaxRate,
 } from "./types";
 
 export class ApiError extends Error {
@@ -139,6 +140,10 @@ export const api = {
   recheckBasisReviews: (entityId: number, fy: number) =>
     request<BasisReviewReport>("POST", `/api/basis-reviews/recheck${qs({ entity_id: entityId, fy_start_year: fy })}`),
 
+  deferredTax: (entityId: number, fy: number, basis: BasisName | null) =>
+    get<DeferredTaxBridge>("/api/deferred-tax", { entity_id: entityId, fy_start_year: fy, basis }),
+  recordDeferredTaxRate: (body: { entity_id: number; fy_start_year: number; rate_pct: string; reason: string }) =>
+    request<DeferredTaxRate>("POST", "/api/deferred-tax-rates", body),
   scheduleIII: (entityId: number, fy: number, basis: BasisName | null) =>
     get<ScheduleIII>("/api/schedule-iii", { entity_id: entityId, fy_start_year: fy, basis }),
   caroPack: (entityId: number, fy: number, basis: BasisName | null) =>

@@ -884,3 +884,24 @@ class CaroBenami(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     version: Mapped[int] = mapped_column(Integer, server_default="1", server_onupdate=FetchedValue())
 
+
+class DeferredTaxRate(Base):
+    """The deferred tax rate a person records for one financial year (Stage 14). Append-only: the latest row counts."""
+
+    __tablename__ = "deferred_tax_rate"
+    __mapper_args__ = {"eager_defaults": True}
+    __table_args__ = (
+        CheckConstraint("rate_pct > 0 AND rate_pct < 100", name="rate_range"),
+        CheckConstraint("length(trim(reason)) > 0", name="reason_given"),
+        Index("ix_deferred_tax_rate_year", "entity_id", "fy_start_year"),
+    )
+
+    id: Mapped[int] = mapped_column(PK, primary_key=True, autoincrement=True)
+    entity_id: Mapped[int] = mapped_column(ForeignKey("entity.id"))
+    fy_start_year: Mapped[int] = mapped_column(SmallInteger)
+    rate_pct: Mapped[Decimal] = mapped_column(Numeric(7, 4))
+    reason: Mapped[str] = mapped_column(Text)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("app_user.id"))
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    version: Mapped[int] = mapped_column(Integer, server_default="1", server_onupdate=FetchedValue())
+

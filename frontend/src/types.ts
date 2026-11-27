@@ -496,3 +496,26 @@ export interface ScheduleIII {
   title_deeds: { as_at: string; immovable_classes: number; properties: number; unanswered: string[]; rows: TitleDeedReport["schedule_iii_rows"]; disputes: string[] };
 }
 
+export interface DeferredTaxRate { id: number; fy_start_year: number; rate_pct: string; reason: string }
+export interface DeferredTaxPosition {
+  book: string | null; tax: string | null; difference: string | null; rate_pct: string | null; deferred_tax: string | null;
+  liabilities: string | null; assets: string | null;
+}
+export interface DeferredTaxLine {
+  block_class_code: string;
+  classes: { class_code: string; class_name: string; book_opening: string; book_closing: string }[];
+  assets: { asset_id: number; asset_code: string; description: string; class_code: string; book_opening: string | null; book_closing: string | null; note: string | null }[];
+  tax: { block_id: number; rate_pct: string; opening_wdv: string; additions_full: string; additions_half: string; deductions: string;
+    depreciation: string; closing_wdv: string; additions_by: string[]; sales_by: string[]; warnings: string[] } | null;
+  book_opening: string | null; book_closing: string | null; opening_difference: string | null; closing_difference: string | null;
+  deferred_tax: string | null; problems: string[];
+}
+export interface DeferredTaxOutside { asset_id: number; asset_code: string; description: string; class_code: string; book_value: string | null; reason: string }
+export interface DeferredTaxBridge {
+  entity_id: number; fy_start_year: number; fy_label: string; previous_fy_label: string; year_end: string; year_has_ended: boolean;
+  basis: BasisName; lines: DeferredTaxLine[]; not_compared: DeferredTaxOutside[]; not_in_use: DeferredTaxOutside[];
+  opening: DeferredTaxPosition; closing: DeferredTaxPosition;
+  movement: { amount: string; from_difference: string; from_rate: string } | null;
+  rate: DeferredTaxRate | null; previous_rate: DeferredTaxRate | null; open_points: string[];
+}
+
