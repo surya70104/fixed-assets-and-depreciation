@@ -150,7 +150,7 @@ export function CwipEventForm({ project, onDone }: { project: CwipProjectRow; on
 
 // ------------------------------------------------------------------------------------------------ history ----------
 export function CwipHistory({ project, onChanged }: { project: CwipProjectRow; onChanged: () => void }) {
-  const { canWrite, entityId, fy } = useSession();
+  const { entityId, fy } = useSession();
   const events = useAsync(() => api.cwipEvents(project.id), [project.id]);
   const [editing, setEditing] = useState<CwipEvent | null>(null);
 
@@ -171,7 +171,7 @@ export function CwipHistory({ project, onChanged }: { project: CwipProjectRow; o
                 <td className="r"><Money value={e.amount} /></td>
                 <td className="small">{e.expected_completion ? `Expected ${fmtDate(e.expected_completion)}. ` : ""}{e.note}{e.correction_reason && <div className="muted">Correction: {e.correction_reason}</div>}</td>
                 <td>{e.is_effective ? <Badge tone="ok">Effective</Badge> : <Badge tone="muted">{e.is_void ? "Voided" : "Replaced"}</Badge>}</td>
-                <td>{canWrite && e.is_effective && <button type="button" className="link" onClick={() => setEditing(e)} aria-label={`Correct entry ${e.id}`}>Correct</button>}</td>
+                <td>{e.is_effective && <button type="button" className="link" onClick={() => setEditing(e)} aria-label={`Correct entry ${e.id}`}>Correct</button>}</td>
               </tr>
             ))}
           </tbody>

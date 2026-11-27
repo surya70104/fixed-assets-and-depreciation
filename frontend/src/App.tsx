@@ -1,5 +1,6 @@
 import { useState } from "react";
 import ErrorBoundary from "./components/ErrorBoundary";
+import { Banner } from "./components/ui";
 import Tabs, { type TabKey } from "./components/Tabs";
 import TopBar from "./components/TopBar";
 import BlocksScreen from "./screens/BlocksScreen";
@@ -12,12 +13,13 @@ import { SessionProvider, useSession } from "./session";
 
 function Screens() {
   const [tab, setTab] = useState<TabKey>("register");
-  const { userId } = useSession();
+  const { loadError } = useSession();
   return (
     <>
       <TopBar />
       <Tabs active={tab} onChange={setTab} />
-      <main key={userId}>
+      <main>
+        {loadError && <Banner tone="bad" title="Could not load your companies">{loadError}</Banner>}
         <ErrorBoundary key={tab}>
           {tab === "register" && <RegisterScreen />}
           {tab === "blocks" && <BlocksScreen />}

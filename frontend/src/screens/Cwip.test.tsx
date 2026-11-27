@@ -56,18 +56,11 @@ describe("Screen 5: CWIP", () => {
     expect(within(schedule).getByText("No date given")).toBeInTheDocument();
   });
 
-  it("offers Delete only for an empty project and lets a viewer change nothing", async () => {
+  it("offers Delete only for an empty project", async () => {
     mockApi({ "GET /api/cwip": report });
     renderWithSession(<CwipScreen />);
     expect(await screen.findByRole("button", { name: "Delete CWIP-02" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete CWIP-01" })).toBeNull();
-    cleanup();
-    localStorage.setItem("oak.userId", "3");
-    renderWithSession(<CwipScreen />);
-    await screen.findByRole("table", { name: "Completion schedule" });
-    expect(screen.getByRole("button", { name: "+ New project" })).toBeDisabled();
-    expect(screen.queryByRole("button", { name: "Record entry for CWIP-01" })).toBeNull();
-    expect(screen.getByRole("button", { name: "History of CWIP-01" })).toBeInTheDocument();
   });
 
   it("creates a project with its original plan", async () => {

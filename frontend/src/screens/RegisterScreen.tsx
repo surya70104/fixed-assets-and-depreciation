@@ -21,7 +21,7 @@ interface Cells {
 }
 
 export default function RegisterScreen() {
-  const { entityId, fy, canWrite } = useSession();
+  const { entityId, fy } = useSession();
   const classes = useAsync(() => (entityId ? api.classes(entityId) : Promise.resolve([] as AssetClass[])), [entityId]);
   const assets = useAsync(() => (entityId ? api.assets(entityId) : Promise.resolve([] as Asset[])), [entityId]);
   const book = useAsync(() => (entityId ? api.bookDepreciation(entityId, fy) : Promise.resolve(null)), [entityId, fy]);
@@ -111,14 +111,13 @@ export default function RegisterScreen() {
           <button type="button" onClick={() => setDrawer({ kind: "review" })} disabled={!entityId}>Yearly review</button>
           <button type="button" onClick={() => setDrawer({ kind: "values" })} disabled={!entityId}>Revaluation &amp; title deeds</button>
           <button type="button" onClick={() => setDrawer({ kind: "thresholds" })} disabled={!entityId}>Component thresholds</button>
-          <button type="button" onClick={() => setDrawer({ kind: "class" })} disabled={!canWrite || !entityId} title={canWrite ? undefined : "Your role is read only"}>+ Asset class</button>
-          <button type="button" className="primary" onClick={() => setDrawer({ kind: "asset" })} disabled={!canWrite || !entityId || (classes.data ?? []).length === 0}
-            title={canWrite ? ((classes.data ?? []).length === 0 ? "Create an asset class first" : undefined) : "Your role is read only"}>+ Register asset</button>
+          <button type="button" onClick={() => setDrawer({ kind: "class" })} disabled={!entityId}>+ Asset class</button>
+          <button type="button" className="primary" onClick={() => setDrawer({ kind: "asset" })} disabled={!entityId || (classes.data ?? []).length === 0}
+            title={(classes.data ?? []).length === 0 ? "Create an asset class first" : undefined}>+ Register asset</button>
         </div>
       </div>
 
       {errors.map((e, i) => <ErrorBanner key={i} error={e} />)}
-      {!canWrite && <Banner tone="info">You are signed in as a viewer: you can look at everything but not change it.</Banner>}
       {!entityId && <Banner tone="info" title="No entity yet">Create an entity (for example with the demo seed command) and it will appear in the top bar.</Banner>}
       {components.data && components.data.needs_assessment > 0 && (
         <Banner tone="bad" title={`${components.data.needs_assessment} asset(s) need a component assessment`}>

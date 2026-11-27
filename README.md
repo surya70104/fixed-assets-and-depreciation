@@ -40,7 +40,8 @@ cd frontend ; npm install ; npm test ; npm run dev     # opens on http://localho
 
 ## See the screens (Stage 7)
 After updating the code, bring your database up to date once: `cd backend ; .venv\Scripts\alembic upgrade head`.
-The **Role** dropdown is a testing switch, not a real sign-in: do not host the app for others while it is there.
+The app has **no sign-in**: it opens ready to use and does everything as one default user (id 1). Do not host it for others.
+User 1 must exist and be able to write; `scripts\create_dev_data.py` (first-time setup above) creates it.
 
 ```powershell
 # 1. Fill the database with a demo company (once; it refuses to run twice on the same company)
@@ -52,8 +53,7 @@ cd backend ; .venv\Scripts\uvicorn app.main:app --reload
 # 3. Terminal B: the screens
 cd frontend ; npm install ; npm run dev
 ```
-Open http://localhost:5173. The top bar has **Role** (Preparer id 1, Reviewer id 2, Viewer id 3; the viewer can look but not change),
-**Entity**, and **Financial year** (2025-26 or 2026-27). The demo's locked Trial Balance comes from
+Open http://localhost:5173. The top bar has **Entity** and **Financial year** (from 2025-26). The demo's locked Trial Balance comes from
 `backend/fixtures/trial_balances/demo_fa_fy2026_27_locked.json`, so Reconciliation works without the Financial Spine.
 Seeded data is permanent (events and runs are append-only); to start over, drop and recreate the database.
 

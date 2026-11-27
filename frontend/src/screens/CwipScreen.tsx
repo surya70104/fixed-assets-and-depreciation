@@ -22,7 +22,7 @@ const STATE: Record<CwipProjectRow["state"], { text: string; tone: Tone }> = {
 type DrawerState = null | { kind: "new" } | { kind: "event" | "history"; id: number };
 
 export default function CwipScreen() {
-  const { entityId, fy, canWrite } = useSession();
+  const { entityId, fy } = useSession();
   const report = useAsync(() => (entityId ? api.cwipReport(entityId, fy) : Promise.resolve(null)), [entityId, fy]);
   const [basis, setBasis] = useState<AgeingBasis>("spend_date");
   const [drawer, setDrawer] = useState<DrawerState>(null);
@@ -45,7 +45,7 @@ export default function CwipScreen() {
   const table = (title: string, list: CwipProjectRow[], empty: string) => (
     <Section title={`${title} (${list.length})`}>
       {list.length === 0 ? <p className="muted">{empty}</p> : (
-        <ProjectTable label={title} rows={list} canWrite={canWrite} open={setDrawer} onDelete={(id) => act(() => api.deleteCwip(id))} />
+        <ProjectTable label={title} rows={list} open={setDrawer} onDelete={(id) => act(() => api.deleteCwip(id))} />
       )}
     </Section>
   );
@@ -55,12 +55,11 @@ export default function CwipScreen() {
       <div className="toolbar">
         <p className="muted">{data ? <>As at <strong>{fmtDate(data.as_at)}</strong> ({fyLabel(fy)}; today while the year is still running)</> : "Capital work in progress"}</p>
         <div className="row">
-          <button type="button" disabled={!canWrite || !entityId} onClick={() => entityId && act(() => api.recheckCwip(entityId, fy))}>Re-check findings</button>
-          <button type="button" className="primary" disabled={!canWrite || !entityId} onClick={() => setDrawer({ kind: "new" })}>+ New project</button>
+          <button type="button" disabled={!entityId} onClick={() => entityId && act(() => api.recheckCwip(entityId, fy))}>Re-check findings</button>
+          <button type="button" className="primary" disabled={!entityId} onClick={() => setDrawer({ kind: "new" })}>+ New project</button>
         </div>
       </div>
       <ErrorBanner error={report.error ?? actionError} />
-      {!canWrite && <Banner tone="info">You are signed in as a viewer: you can look at everything but not change it.</Banner>}
       {!data ? (report.error ? null : <Loading what="Loading work in progress" />) : (
         <>
           <div className="row wrap" aria-label="Balances" role="group">
@@ -148,7 +147,7 @@ export function CompletionSchedule({ report, title = "Completion schedule: overd
   );
 }
 
-function ProjectTable({ label, rows, canWrite, open, onDelete }: { label: string; rows: CwipProjectRow[]; canWrite: boolean; open: (d: DrawerState) => void; onDelete: (id: number) => void }) {
+function ProjectTable({ label, rows, open, onDelete }: { label: string; rows: CwipProjectRow[]; open: (d: DrawerState) => void; onDelete: (id: number) => void }) {
   return (
     <div className="table-wrap">
       <table aria-label={label}>
@@ -167,9 +166,9 @@ function ProjectTable({ label, rows, canWrite, open, onDelete }: { label: string
                 {p.state === "capitalised" && <div className="small">{p.linked_asset_code ? <>Became {p.linked_asset_code} (<Money value={p.linked_asset_cost} />)</> : <Badge tone="bad">Not linked to a register asset</Badge>}</div>}
               </td>
               <td className="nowrap">
-                {canWrite && (p.state === "in_progress" || p.state === "suspended") && <button type="button" onClick={() => open({ kind: "event", id: p.id })} aria-label={`Record entry for ${p.code}`}>Record</button>}
+                {(p.state === "in_progress" || p.state === "suspended") && <button type="button" onClick={() => open({ kind: "event", id: p.id })} aria-label={`Record entry for ${p.code}`}>Record</button>}
                 <button type="button" className="link" onClick={() => open({ kind: "history", id: p.id })} aria-label={`History of ${p.code}`}>History</button>
-                {canWrite && p.events_count === 0 && <button type="button" className="link" onClick={() => onDelete(p.id)} aria-label={`Delete ${p.code}`}>Delete</button>}
+                {p.events_count === 0 && <button type="button" className="link" onClick={() => onDelete(p.id)} aria-label={`Delete ${p.code}`}>Delete</button>}
               </td>
             </tr>
           ))}

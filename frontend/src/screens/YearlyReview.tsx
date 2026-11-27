@@ -8,7 +8,7 @@ import { todayIso } from "./ComponentThresholds";
 
 /** The yearly review of useful life, residual value and method for the Ind AS basis. */
 export default function YearlyReview({ onChanged }: { onChanged: () => void }) {
-  const { entityId, fy, canWrite } = useSession();
+  const { entityId, fy } = useSession();
   const report = useAsync(() => (entityId ? api.basisReviews(entityId, fy) : Promise.resolve(null)), [entityId, fy]);
   const [chosen, setChosen] = useState<Set<number>>(new Set());
   const [who, setWho] = useState("");
@@ -54,17 +54,17 @@ export default function YearlyReview({ onChanged }: { onChanged: () => void }) {
       <div className="row wrap">
         <Badge tone={data.pending === 0 ? "ok" : data.year_has_ended ? "bad" : "warn"}>{data.pending} of {data.due} still to review</Badge>
         <span className="muted">{data.year_has_ended ? "The year has ended." : `The year ends on ${fmtDate(data.year_end)}.`}</span>
-        {canWrite && entityId !== null && <button type="button" disabled={busy} onClick={() => act(() => api.recheckBasisReviews(entityId, fy), () => {})}>Re-check findings</button>}
+        {entityId !== null && <button type="button" disabled={busy} onClick={() => act(() => api.recheckBasisReviews(entityId, fy), () => {})}>Re-check findings</button>}
       </div>
       {data.due === 0 ? <p>No asset with an Ind AS basis is due for review in this year.</p> : (
         <div className="table-wrap">
           <table aria-label="Yearly review">
-            <thead><tr><th>{canWrite && pending.length > 0 && <input type="checkbox" aria-label="Select all to review" checked={ids.length === pending.length} onChange={(e) => toggle(pending.map((r) => r.asset_id), e.target.checked)} />}</th>
+            <thead><tr><th>{pending.length > 0 && <input type="checkbox" aria-label="Select all to review" checked={ids.length === pending.length} onChange={(e) => toggle(pending.map((r) => r.asset_id), e.target.checked)} />}</th>
               <th>Asset</th><th>Method</th><th>Total life</th><th className="r">Residual</th><th>Changed this year</th><th>Review</th></tr></thead>
             <tbody>
               {data.rows.map((r) => (
                 <tr key={r.asset_id}>
-                  <td>{canWrite && r.reviewed_on === null && <input type="checkbox" aria-label={`Select ${r.asset_code}`} checked={chosen.has(r.asset_id)} onChange={(e) => toggle([r.asset_id], e.target.checked)} />}</td>
+                  <td>{r.reviewed_on === null && <input type="checkbox" aria-label={`Select ${r.asset_code}`} checked={chosen.has(r.asset_id)} onChange={(e) => toggle([r.asset_id], e.target.checked)} />}</td>
                   <td><strong>{r.asset_code}</strong><div className="small muted">{r.description}</div></td>
                   <td>{humanise(r.method)}</td>
                   <td>{r.useful_life_years ? `${Number(r.useful_life_years)} years` : "–"}</td>
@@ -77,7 +77,7 @@ export default function YearlyReview({ onChanged }: { onChanged: () => void }) {
           </table>
         </div>
       )}
-      {canWrite && pending.length > 0 && entityId !== null && (
+      {pending.length > 0 && entityId !== null && (
         <div className="stack inset" role="group" aria-label="Record review">
           <strong>Record the review for the selected assets</strong>
           <p className="hint">If the review changes a life, residual value or method, first open that asset, edit its Ind AS basis and choose "change in estimate". Then record the review here.</p>

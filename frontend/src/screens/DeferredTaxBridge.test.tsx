@@ -101,13 +101,6 @@ describe("Deferred tax bridge", () => {
     expect(m.lastCall("POST", "/api/deferred-tax-rates")?.body).toEqual({ entity_id: 1, fy_start_year: 2025, rate_pct: "25.168", reason: "Per the tax computation" });
   });
 
-  it("gives a viewer no way to set a rate", async () => {
-    localStorage.setItem("oak.userId", "3");
-    open();
-    await screen.findByRole("table", { name: "Deferred tax summary" });
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Record a rate" })).toBeNull());
-  });
-
   it("shows the server's message when the bridge cannot be prepared", async () => {
     open({ "GET /api/deferred-tax": () => reply(422, { detail: "The tax year runs April to March" }) });
     expect(await screen.findByText("The tax year runs April to March")).toBeInTheDocument();

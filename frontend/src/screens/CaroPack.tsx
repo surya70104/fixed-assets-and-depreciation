@@ -43,7 +43,7 @@ function LimbCard({ title, question, limb, children }: { title: string; question
   );
 }
 
-function Applicability({ pack, canWrite, onSaved }: { pack: Pack; canWrite: boolean; onSaved: () => void }) {
+function Applicability({ pack, onSaved }: { pack: Pack; onSaved: () => void }) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState<CaroStatus>(pack.caro_status);
   const [why, setWhy] = useState(pack.caro_basis ?? "");
@@ -66,7 +66,7 @@ function Applicability({ pack, canWrite, onSaved }: { pack: Pack; canWrite: bool
   }
 
   return (
-    <Section title="Does CARO apply to this company?" actions={canWrite && !editing ? <button type="button" onClick={() => { setValue(pack.caro_status); setWhy(pack.caro_basis ?? ""); setEditing(true); }}>Change</button> : undefined}>
+    <Section title="Does CARO apply to this company?" actions={!editing ? <button type="button" onClick={() => { setValue(pack.caro_status); setWhy(pack.caro_basis ?? ""); setEditing(true); }}>Change</button> : undefined}>
       <p><Badge tone={pack.caro_status === "not_assessed" ? "warn" : "info"}>{APPLIES[pack.caro_status]}</Badge> {pack.caro_basis}</p>
       {!editing && pack.caro_status === "not_assessed" && <p className="hint">The pack below is shown while this is undecided.</p>}
       {editing && (
@@ -196,7 +196,7 @@ function Revaluation({ limb }: { limb: NonNullable<Pack["revaluation"]> }) {
 
 /** Screen 6, first part: the facts behind the five questions of CARO 2020 clause 3(i). */
 export default function CaroPack() {
-  const { entityId, fy, canWrite } = useSession();
+  const { entityId, fy } = useSession();
   const [chosen, setChosen] = useState<BasisName | null>(null);
   const report = useAsync(() => (entityId ? api.caroPack(entityId, fy, chosen) : Promise.resolve(null)), [entityId, fy, chosen]);
   // never show one company's or year's figures under another while the new ones load
@@ -220,7 +220,7 @@ export default function CaroPack() {
           <button type="button" onClick={report.reload}>Refresh</button>
         </div>
       </Section>
-      <Applicability pack={pack} canWrite={canWrite} onSaved={report.reload} />
+      <Applicability pack={pack} onSaved={report.reload} />
       {pack.blocked_reason ? <Banner tone="info" title="No CARO pack for this company">{pack.blocked_reason}</Banner> : (
         <>
           <Section title="Summary">
@@ -241,7 +241,7 @@ export default function CaroPack() {
           {pack.revaluation && <Revaluation limb={pack.revaluation} />}
           {pack.benami && (
             <LimbCard title={LIMBS[4].title} question="Is any proceeding under the benami property law initiated or pending against the company? If so, is it disclosed in the financial statements?" limb={pack.benami}>
-              <BenamiSection key={`${entityId}-${fy}`} limb={pack.benami} canWrite={canWrite} entityId={entityId} fy={fy} onSaved={report.reload} />
+              <BenamiSection key={`${entityId}-${fy}`} limb={pack.benami} entityId={entityId} fy={fy} onSaved={report.reload} />
             </LimbCard>
           )}
         </>

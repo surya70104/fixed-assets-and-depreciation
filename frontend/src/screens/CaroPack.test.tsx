@@ -88,14 +88,6 @@ describe("CARO 3(i) pack", () => {
       disclosed_in_financial_statements: false, representation_reference: "MRL para 9", represented_by: "A. Rao" });
   });
 
-  it("gives a viewer nothing to change", async () => {
-    localStorage.setItem("oak.userId", "3");
-    open();
-    await screen.findByRole("table", { name: "CARO summary" });
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Change" })).toBeNull());
-    expect(screen.queryByRole("button", { name: "Record the representation" })).toBeNull();
-  });
-
   it("shows the server's message when the pack cannot be prepared", async () => {
     open({ "GET /api/caro-pack": () => reply(422, { detail: "That financial year has not started" }) });
     expect(await screen.findByText("That financial year has not started")).toBeInTheDocument();

@@ -17,20 +17,10 @@ type Handler = (call: Call) => unknown;
 export const reply = (status: number, body: unknown) =>
   new Response(body === null ? null : JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
-const ROLES: Record<string, { id: number; role: string; name: string }> = {
-  "1": { id: 1, role: "preparer", name: "Demo Preparer" },
-  "2": { id: 2, role: "reviewer", name: "Demo Reviewer" },
-  "3": { id: 3, role: "read_only", name: "Demo Viewer (read only)" },
-};
-
 /** Replace fetch with an in-memory backend. Routes are keyed "METHOD /path"; a handler returns the JSON body (or a Response). */
 export function mockApi(routes: Record<string, Handler | unknown> = {}) {
   const calls: Call[] = [];
   const table: Record<string, Handler | unknown> = {
-    "GET /api/me": (c: Call) => {
-      const u = ROLES[c.headers["X-User-Id"]] ?? ROLES["1"];
-      return { id: u.id, email: `${u.role}@demo.test`, name: u.name, role: u.role };
-    },
     "GET /api/entities": [entity],
     ...routes,
   };
@@ -55,7 +45,7 @@ export function mockApi(routes: Record<string, Handler | unknown> = {}) {
   };
 }
 
-/** Render a screen inside the session (role / entity / financial year), as the real app does. */
+/** Render a screen inside the session (company / financial year), as the real app does. */
 export function renderWithSession(ui: ReactElement) {
   return render(<SessionProvider>{ui}</SessionProvider>);
 }

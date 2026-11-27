@@ -21,7 +21,7 @@ type DrawerState = null | { kind: "programme" } | { kind: "assets" } | { kind: "
 const pct = (value: string | null) => (value === null ? "–" : `${Number(value)}%`);
 
 export default function VerificationScreen() {
-  const { entityId, canWrite } = useSession();
+  const { entityId } = useSession();
   const programmes = useAsync(() => (entityId ? api.programmes(entityId) : Promise.resolve([] as Programme[])), [entityId]);
   const [picked, setPicked] = useState<number | null>(null);
   const selectedId = programmes.data?.find((p) => p.id === picked)?.id ?? programmes.data?.[0]?.id ?? null;
@@ -59,17 +59,16 @@ export default function VerificationScreen() {
           </select>
         </div>
         <div className="row">
-          {data && canWrite && !recorded && (
+          {data && !recorded && (
             <button type="button" className="link" onClick={() => act(() => api.deleteProgramme(data.programme.id), () => { setPicked(null); programmes.reload(); })}>Delete programme</button>
           )}
-          {data && <button type="button" onClick={() => act(() => api.recheckProgramme(data.programme.id), report.reload)} disabled={!canWrite}>Re-check findings</button>}
-          {data && <button type="button" onClick={() => setDrawer({ kind: "assets" })} disabled={!canWrite}>+ Select assets</button>}
-          <button type="button" className="primary" onClick={() => setDrawer({ kind: "programme" })} disabled={!canWrite || !entityId}>+ New programme</button>
+          {data && <button type="button" onClick={() => act(() => api.recheckProgramme(data.programme.id), report.reload)}>Re-check findings</button>}
+          {data && <button type="button" onClick={() => setDrawer({ kind: "assets" })}>+ Select assets</button>}
+          <button type="button" className="primary" onClick={() => setDrawer({ kind: "programme" })} disabled={!entityId}>+ New programme</button>
         </div>
       </div>
 
       <ErrorBanner error={programmes.error ?? report.error ?? actionError} />
-      {!canWrite && <Banner tone="info">You are signed in as a viewer: you can look at everything but not change it.</Banner>}
       {programmes.data?.length === 0 && (
         <Banner tone="info" title="No verification programme yet">Create a programme for a cycle, then select the assets that will be physically checked.</Banner>
       )}
@@ -90,7 +89,7 @@ export default function VerificationScreen() {
                 <tbody>
                   {empty && <tr><td colSpan={7} className="muted empty">No assets selected yet. Use "+ Select assets".</td></tr>}
                   {data.items.filter((i) => !filter || i.status === filter).map((i) => (
-                    <ItemRow key={i.item_id} item={i} canWrite={canWrite} open={setDrawer}
+                    <ItemRow key={i.item_id} item={i} open={setDrawer}
                       onRemove={() => act(() => api.removeVerificationItem(i.item_id), report.reload)} />
                   ))}
                 </tbody>
@@ -158,9 +157,9 @@ function Summary({ report: r }: { report: VerificationReport }) {
   );
 }
 
-function ItemRow({ item: i, canWrite, open, onRemove }: { item: VerificationItem; canWrite: boolean; open: (d: DrawerState) => void; onRemove: () => void }) {
+function ItemRow({ item: i, open, onRemove }: { item: VerificationItem; open: (d: DrawerState) => void; onRemove: () => void }) {
   const status = STATUS_LABEL[i.status];
-  const canRecord = canWrite && i.status !== "disposed_unverified";
+  const canRecord = i.status !== "disposed_unverified";
   return (
     <tr className={i.status === "open_discrepancy" || i.status === "overdue" ? "bad-row" : ""}>
       <td><strong>{i.asset_code}</strong><div className="small muted">{i.description} · {i.class_code}</div></td>
@@ -177,9 +176,9 @@ function ItemRow({ item: i, canWrite, open, onRemove }: { item: VerificationItem
       <td className="small">{i.treatment ? <>{i.treatment.action_note}<div className="muted">{humanise(i.treatment.materiality)}</div></> : <span className="muted">–</span>}</td>
       <td className="nowrap">
         {canRecord && <button type="button" onClick={() => open({ kind: "record", itemId: i.item_id })} aria-label={`${i.record ? "Correct" : "Record"} ${i.asset_code}`}>{i.record ? "Correct" : "Record"}</button>}
-        {canWrite && i.record?.discrepancy_type && <button type="button" onClick={() => open({ kind: "treat", itemId: i.item_id })} aria-label={`Treat ${i.asset_code}`}>Treat</button>}
+        {i.record?.discrepancy_type && <button type="button" onClick={() => open({ kind: "treat", itemId: i.item_id })} aria-label={`Treat ${i.asset_code}`}>Treat</button>}
         {i.records_count > 0 && <button type="button" className="link" onClick={() => open({ kind: "history", itemId: i.item_id })} aria-label={`History of ${i.asset_code}`}>History</button>}
-        {canWrite && i.records_count === 0 && <button type="button" className="link" onClick={onRemove} aria-label={`Remove ${i.asset_code}`}>Remove</button>}
+        {i.records_count === 0 && <button type="button" className="link" onClick={onRemove} aria-label={`Remove ${i.asset_code}`}>Remove</button>}
       </td>
     </tr>
   );

@@ -8,8 +8,8 @@ import { todayIso } from "./ComponentThresholds";
 type YesNo = "" | "yes" | "no";
 
 /** CARO 3(i)(e) cannot be computed: a person records what the company represents, and which document says so. */
-export default function CaroBenami({ limb, canWrite, entityId, fy, onSaved }: {
-  limb: NonNullable<CaroPack["benami"]>; canWrite: boolean; entityId: number; fy: number; onSaved: () => void;
+export default function CaroBenami({ limb, entityId, fy, onSaved }: {
+  limb: NonNullable<CaroPack["benami"]>; entityId: number; fy: number; onSaved: () => void;
 }) {
   const latest = limb.latest;
   const [open, setOpen] = useState(false);
@@ -56,8 +56,8 @@ export default function CaroBenami({ limb, canWrite, entityId, fy, onSaved }: {
         </dl>
       )}
       <p className="hint">This answer cannot be worked out from the register. It rests on the company's written representation. Record which document says so; the app does not store the file itself.</p>
-      {canWrite && !open && <div className="row"><button type="button" onClick={() => setOpen(true)}>{latest ? "Record a new representation" : "Record the representation"}</button></div>}
-      {canWrite && open && (
+      {!open && <div className="row"><button type="button" onClick={() => setOpen(true)}>{latest ? "Record a new representation" : "Record the representation"}</button></div>}
+      {open && (
         <div className="stack inset" role="group" aria-label="Benami representation">
           <Field label="Are any proceedings initiated or pending against the company?">
             <select value={has} onChange={(e) => setHas(e.target.value as YesNo)} aria-label="Proceedings initiated or pending">

@@ -21,7 +21,7 @@ export function policyInForce(policies: ComponentPolicy[], classId: number, on: 
 }
 
 export default function ComponentThresholds({ classes, onChanged }: { classes: AssetClass[]; onChanged: () => void }) {
-  const { entityId, canWrite, fy } = useSession();
+  const { entityId, fy } = useSession();
   const policies = useAsync(() => (entityId ? api.componentPolicies(entityId) : Promise.resolve([] as ComponentPolicy[])), [entityId]);
   const [classId, setClassId] = useState<number | "">("");
   const [from, setFrom] = useState(`${fy}-04-01`);
@@ -94,32 +94,30 @@ export default function ComponentThresholds({ classes, onChanged }: { classes: A
         </div>
       )}
 
-      {canWrite && (
-        <form onSubmit={submit} className="stack inset" aria-label="Set component threshold">
-          <strong>Set a threshold</strong>
-          <div className="grid2">
-            <Field label="Asset class">
-              <select value={classId} onChange={(e) => setClassId(e.target.value ? Number(e.target.value) : "")} aria-label="Threshold class">
-                <option value="">Choose...</option>
-                {classes.map((c) => <option key={c.id} value={c.id}>{c.code} {"–"} {c.name}</option>)}
-              </select>
-            </Field>
-            <Field label="Effective from"><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="Effective from" /></Field>
-            <Field label="Cost threshold (INR)" hint="Assets costing MORE than this must be assessed" error={threshold !== "" && !isValidAmount(threshold) ? "Enter an amount" : undefined}>
-              <input inputMode="decimal" value={threshold} onChange={(e) => setThreshold(e.target.value)} aria-label="Cost threshold" />
-            </Field>
-            <Field label="Part guidance (% of cost, optional)" hint="Guidance only: a person decides what is significant" error={pctValid ? undefined : "Between 0 and 100"}>
-              <input inputMode="decimal" value={pct} onChange={(e) => setPct(e.target.value)} aria-label="Part guidance percent" />
-            </Field>
-          </div>
-          <Field label="Note (optional)"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Approved accounting policy, April 2026" aria-label="Threshold note" /></Field>
-          <p className="hint">Entries are never edited or deleted. To change a threshold, add a new one.</p>
-          <div className="row end">
-            <button type="button" onClick={recheck} disabled={busy}>Re-check all assets</button>
-            <button type="submit" className="primary" disabled={!valid || busy}>{busy ? "Saving..." : "Save threshold"}</button>
-          </div>
-        </form>
-      )}
+      <form onSubmit={submit} className="stack inset" aria-label="Set component threshold">
+        <strong>Set a threshold</strong>
+        <div className="grid2">
+          <Field label="Asset class">
+            <select value={classId} onChange={(e) => setClassId(e.target.value ? Number(e.target.value) : "")} aria-label="Threshold class">
+              <option value="">Choose...</option>
+              {classes.map((c) => <option key={c.id} value={c.id}>{c.code} {"–"} {c.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Effective from"><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="Effective from" /></Field>
+          <Field label="Cost threshold (INR)" hint="Assets costing MORE than this must be assessed" error={threshold !== "" && !isValidAmount(threshold) ? "Enter an amount" : undefined}>
+            <input inputMode="decimal" value={threshold} onChange={(e) => setThreshold(e.target.value)} aria-label="Cost threshold" />
+          </Field>
+          <Field label="Part guidance (% of cost, optional)" hint="Guidance only: a person decides what is significant" error={pctValid ? undefined : "Between 0 and 100"}>
+            <input inputMode="decimal" value={pct} onChange={(e) => setPct(e.target.value)} aria-label="Part guidance percent" />
+          </Field>
+        </div>
+        <Field label="Note (optional)"><input value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Approved accounting policy, April 2026" aria-label="Threshold note" /></Field>
+        <p className="hint">Entries are never edited or deleted. To change a threshold, add a new one.</p>
+        <div className="row end">
+          <button type="button" onClick={recheck} disabled={busy}>Re-check all assets</button>
+          <button type="submit" className="primary" disabled={!valid || busy}>{busy ? "Saving..." : "Save threshold"}</button>
+        </div>
+      </form>
       {error && <Banner tone="bad" title="The backend refused this">{error}</Banner>}
       {message && <Banner tone="ok">{message}</Banner>}
 

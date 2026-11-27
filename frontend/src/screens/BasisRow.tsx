@@ -16,8 +16,8 @@ const sameAmount = (a: string, b: string) => amountAtLeast(a, b) && amountAtLeas
 
 /** One books basis of an asset. Changing how an asset in use is depreciated must say whether it is a change in estimate
  *  (applies from a date, earlier years stay) or the correction of a mistake (earlier years are recalculated). */
-export default function BasisRow({ asset, basis, revisions, canEdit, onSaved }: {
-  asset: Asset; basis: Basis; revisions: BasisRevision[]; canEdit: boolean; onSaved: () => void;
+export default function BasisRow({ asset, basis, revisions, onSaved }: {
+  asset: Asset; basis: Basis; revisions: BasisRevision[]; onSaved: () => void;
 }) {
   const title = basis.basis === "schedule_ii" ? "Schedule II" : "Ind AS 16";
   const [editing, setEditing] = useState(false);
@@ -80,7 +80,7 @@ export default function BasisRow({ asset, basis, revisions, canEdit, onSaved }: 
         <span>{basis.useful_life_years ? `${Number(basis.useful_life_years)} years` : "no life"}</span>
         <span>residual <Money value={basis.residual} /></span>
         <Badge tone={basis.life_source === "schedule_ii_standard" ? "ok" : "info"} title="Where the life comes from">{LIFE_SOURCE_LABEL[basis.life_source] ?? humanise(basis.life_source)}</Badge>
-        {canEdit && !editing && <button type="button" className="link" onClick={() => setEditing(true)} aria-label={`Edit ${basis.basis} basis`}>Edit</button>}
+        {!editing && <button type="button" className="link" onClick={() => setEditing(true)} aria-label={`Edit ${basis.basis} basis`}>Edit</button>}
       </div>
       {(basis.life_justification || basis.residual_justification) && (
         <p className="small muted">{basis.life_justification && <>Life: {basis.life_justification}. </>}{basis.residual_justification && <>Residual: {basis.residual_justification}.</>}</p>

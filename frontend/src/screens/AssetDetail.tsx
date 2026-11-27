@@ -30,7 +30,7 @@ const DATE_FIELDS: { key: keyof Asset; label: string }[] = [
 ];
 
 export default function AssetDetail({ assetId, onChanged }: { assetId: number; onChanged: () => void }) {
-  const { canWrite, entityId } = useSession();
+  const { entityId } = useSession();
   const asset = useAsync(() => api.asset(assetId), [assetId]);
   const events = useAsync(() => api.events(assetId), [assetId]);
   const open = useAsync(() => (entityId ? api.findings(entityId, { status: "open" }) : Promise.resolve([])), [entityId, assetId]);
@@ -96,7 +96,7 @@ export default function AssetDetail({ assetId, onChanged }: { assetId: number; o
       {!a.is_component && classes.data?.find((c) => c.id === a.asset_class_id)?.is_immovable && <TitleDeedPanel asset={a} onChanged={refresh} />}
 
       <Section title="Books bases">
-        {a.bases.length === 0 ? <p className="muted">No basis recorded.</p> : a.bases.map((b) => <BasisRow key={b.id} asset={a} basis={b} revisions={(revisions.data ?? []).filter((r) => r.basis === b.basis)} canEdit={canWrite} onSaved={refresh} />)}
+        {a.bases.length === 0 ? <p className="muted">No basis recorded.</p> : a.bases.map((b) => <BasisRow key={b.id} asset={a} basis={b} revisions={(revisions.data ?? []).filter((r) => r.basis === b.basis)} onSaved={refresh} />)}
       </Section>
 
       {rederived && (
@@ -118,7 +118,7 @@ export default function AssetDetail({ assetId, onChanged }: { assetId: number; o
 
       <Section
         title="Event stream (append-only)"
-        actions={canWrite && !recording && <button type="button" onClick={() => setRecording(true)}>Record event</button>}
+        actions={!recording && <button type="button" onClick={() => setRecording(true)}>Record event</button>}
       >
         <p className="hint">Events are never edited or deleted. A mistake is fixed by a correction, which supersedes the old event and keeps it in the history.</p>
         {recording && <RecordEvent assetId={a.id} onDone={() => { setRecording(false); refresh(); }} onCancel={() => setRecording(false)} />}
@@ -139,7 +139,7 @@ export default function AssetDetail({ assetId, onChanged }: { assetId: number; o
                     <td className="r"><Money value={e.consideration} /></td>
                     <td>{e.is_effective ? <Badge tone="ok">Effective</Badge> : <Badge tone="muted" title="Replaced by a correction">Superseded by #{e.superseded_by_event_id}</Badge>}</td>
                     <td className="small">{e.supersedes_event_id ? `Corrects #${e.supersedes_event_id}: ${e.correction_reason ?? ""}` : e.tax_adjustment_reason ?? ""}</td>
-                    <td>{canWrite && e.is_effective && <button type="button" className="link" onClick={() => setCorrecting(e)} aria-label={`Correct event ${e.id}`}>Correct</button>}</td>
+                    <td>{e.is_effective && <button type="button" className="link" onClick={() => setCorrecting(e)} aria-label={`Correct event ${e.id}`}>Correct</button>}</td>
                   </tr>
                 ))}
               </tbody>

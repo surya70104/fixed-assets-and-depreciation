@@ -10,7 +10,7 @@ const pct = (v: string | null) => (v === null ? "no base" : `${Number(v)}%`);
 
 /** The year's revaluations tested against 10% by class, and the title-deed position with both disclosure formats. */
 export default function ValueAndTitles({ classes, onChanged }: { classes: AssetClass[]; onChanged: () => void }) {
-  const { entityId, entity, fy, canWrite } = useSession();
+  const { entityId, entity, fy } = useSession();
   const [basis, setBasis] = useState<BasisName>(entity?.framework === "as" ? "schedule_ii" : "ind_as");
   const [version, setVersion] = useState(0);
   const reval = useAsync(() => (entityId ? api.revaluationReport(entityId, fy, basis) : Promise.resolve(null)), [entityId, fy, basis]);
@@ -54,7 +54,7 @@ export default function ValueAndTitles({ classes, onChanged }: { classes: AssetC
         <div className="row wrap">
           {classes.map((c) => (
             <label key={c.id} className="check">
-              <input type="checkbox" checked={c.is_immovable} disabled={!canWrite || c.is_land} onChange={(e) => mark(c, e.target.checked)} aria-label={`${c.code} is immovable property`} /> {c.code} {"–"} {c.name}
+              <input type="checkbox" checked={c.is_immovable} disabled={c.is_land} onChange={(e) => mark(c, e.target.checked)} aria-label={`${c.code} is immovable property`} /> {c.code} {"–"} {c.name}
             </label>
           ))}
         </div>

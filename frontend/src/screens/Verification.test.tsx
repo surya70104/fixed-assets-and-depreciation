@@ -51,17 +51,6 @@ describe("Screen 4: verification", () => {
     expect(screen.queryByRole("button", { name: "Delete programme" })).toBeNull();
   });
 
-  it("lets a viewer look but not change", async () => {
-    localStorage.setItem("oak.userId", "3");
-    mockApi(routes());
-    renderWithSession(<VerificationScreen />);
-    await screen.findByRole("table", { name: "Verification items" });
-    expect(screen.getByRole("button", { name: "+ New programme" })).toBeDisabled();
-    expect(screen.queryByRole("button", { name: "Record PM-001" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Treat PM-002" })).toBeNull();
-    expect(screen.getByRole("button", { name: "History of PM-002" })).toBeInTheDocument();
-  });
-
   it("has no default cycle length and warns above 36 months", async () => {
     const m = mockApi({ "POST /api/verification/programmes": programme });
     const done = vi.fn();

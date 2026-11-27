@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, ApiError, describeError, setUserId } from "./api";
+import { api, ApiError, DEFAULT_USER_ID, describeError } from "./api";
 import { mockApi, reply } from "./test/fakeApi";
 
-afterEach(() => { vi.unstubAllGlobals(); setUserId(1); });
+afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("describeError", () => {
   it("passes a text detail through", () => expect(describeError({ detail: "Nope" }, 400)).toBe("Nope"));
@@ -13,11 +13,12 @@ describe("describeError", () => {
 });
 
 describe("api", () => {
-  it("sends the chosen user as X-User-Id", async () => {
-    const m = mockApi();
-    setUserId(3);
-    await api.me();
-    expect(m.lastCall("GET", "/api/me")?.headers["X-User-Id"]).toBe("3");
+  it("sends the default user as X-User-Id on reads and writes, so the change history has someone to name", async () => {
+    const m = mockApi({ "DELETE /api/ledger-mappings/9": reply(204, null) });
+    await api.entities();
+    await api.deleteMapping(9);
+    expect(DEFAULT_USER_ID).toBe(1);
+    expect(m.calls.map((c) => c.headers["X-User-Id"])).toEqual(["1", "1"]);
   });
   it("builds the query string and skips empty values", async () => {
     const m = mockApi({ "GET /api/findings": [] });
@@ -37,7 +38,7 @@ describe("api", () => {
   });
   it("explains a network failure", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("fail"); }));
-    const err = await api.me().catch((e: unknown) => e);
+    const err = await api.entities().catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ApiError);
     expect((err as ApiError).status).toBe(0);
   });

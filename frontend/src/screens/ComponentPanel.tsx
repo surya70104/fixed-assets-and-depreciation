@@ -8,7 +8,7 @@ import type { Asset, ComponentRow, ComponentState } from "../types";
 
 /** The Components card in the asset drawer: where the asset stands, its parts, the history, and the Assess action. */
 export default function ComponentPanel({ asset, onChanged }: { asset: Asset; onChanged: () => void }) {
-  const { entityId, canWrite } = useSession();
+  const { entityId } = useSession();
   const status = useAsync(() => (entityId ? api.componentStatus(entityId) : Promise.resolve(null)), [entityId, asset.id, asset.version]);
   const history = useAsync(() => api.componentHistory(asset.id), [asset.id, asset.version]);
   const [assessing, setAssessing] = useState(false);
@@ -25,7 +25,7 @@ export default function ComponentPanel({ asset, onChanged }: { asset: Asset; onC
   const row = status.data?.rows.find((r) => r.asset_id === asset.id);
   const hasLiveParts = !!row?.components.some((c) => !c.disposed_on);
   return (
-    <Section title="Components" actions={canWrite && row && row.check !== "disposed" && !hasLiveParts && !assessing && <button type="button" onClick={() => setAssessing(true)}>Assess</button>}>
+    <Section title="Components" actions={row && row.check !== "disposed" && !hasLiveParts && !assessing && <button type="button" onClick={() => setAssessing(true)}>Assess</button>}>
       <ErrorBanner error={status.error ?? history.error} />
       {!row ? (status.loading ? <Loading what="Checking components" /> : null) : (
         <div className="stack">

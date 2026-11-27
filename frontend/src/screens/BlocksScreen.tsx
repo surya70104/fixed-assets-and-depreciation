@@ -30,7 +30,7 @@ function shown(row: Row) {
 }
 
 export default function BlocksScreen() {
-  const { entityId, fy, canWrite } = useSession();
+  const { entityId, fy } = useSession();
   const taxYear = fy;
   const date = `${taxYear}-04-01`;
   const blocks = useAsync(() => (entityId ? api.blocks(entityId, taxYear) : Promise.resolve([] as Block[])), [entityId, taxYear]);
@@ -92,8 +92,8 @@ export default function BlocksScreen() {
       <div className="toolbar">
         <p className="muted">Section 33 block of assets. Depreciation is computed on the block, never on the asset.</p>
         <div className="row">
-          <button type="button" onClick={() => setCreating(true)} disabled={!canWrite || !entityId}>+ New block</button>
-          <button type="button" className="primary" onClick={recomputeAll} disabled={!canWrite || busy !== null || rows.length === 0}>
+          <button type="button" onClick={() => setCreating(true)} disabled={!entityId}>+ New block</button>
+          <button type="button" className="primary" onClick={recomputeAll} disabled={busy !== null || rows.length === 0}>
             {busy === "all" ? "Recomputing..." : "Recompute all blocks"}
           </button>
         </div>
@@ -140,11 +140,9 @@ export default function BlocksScreen() {
                         <button type="button" className="link" onClick={() => setOpen(open === r.block.id ? null : r.block.id)} aria-expanded={open === r.block.id} aria-label={`Details of ${r.block.block_class_code}`}>
                           {open === r.block.id ? "Hide" : "Assets"}
                         </button>
-                        {canWrite && (
-                          <button type="button" onClick={() => compute(r.block.id)} disabled={busy !== null} aria-label={`${s.saved ? "Recompute" : "Compute"} ${r.block.block_class_code}`}>
-                            {busy === r.block.id ? "..." : s.saved ? "Recompute" : "Compute"}
-                          </button>
-                        )}
+                        <button type="button" onClick={() => compute(r.block.id)} disabled={busy !== null} aria-label={`${s.saved ? "Recompute" : "Compute"} ${r.block.block_class_code}`}>
+                          {busy === r.block.id ? "..." : s.saved ? "Recompute" : "Compute"}
+                        </button>
                       </td>
                     </tr>
                     {open === r.block.id && (

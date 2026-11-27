@@ -1,15 +1,7 @@
 // Shapes of the data the backend sends. Every amount is a STRING such as "4550000.00" - never a JavaScript number.
 
-export type Role = "preparer" | "reviewer" | "read_only";
 export type Category = "ppe" | "intangible" | "rou";
 export type BasisName = "schedule_ii" | "ind_as";
-
-export interface Me {
-  id: number;
-  email: string;
-  name: string;
-  role: Role;
-}
 
 export interface Entity {
   id: number;

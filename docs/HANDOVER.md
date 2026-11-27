@@ -13,15 +13,19 @@ For the person who will attach this module to the workbench. All planned stages 
 
 ## Before real use
 ### 1. Access control (the workbench has to provide it)
-* **There is no login.** The backend believes the `X-User-Id` header. Anyone who can reach it can claim to be any user.
+* **There is no login.** The screens send `X-User-Id: 1` on every request (`DEFAULT_USER_ID` in `frontend/src/api.ts`), and the
+  backend believes whatever that header says. Anyone who can reach it can claim to be any user.
+* So the change history (`created_by`, the audit log) names that one default user, **not the person at the keyboard**. Names
+  that are typed in, such as who physically verified an asset, are recorded as typed.
+* User 1 must exist, be active and be able to write (`scripts/create_dev_data.py` creates it in a new database).
 * **Company access is not checked.** The `entity_member` table exists but nothing reads it: any user can read and, with a writing
   role, change **any company**.
-* The roles are `preparer`, `reviewer` (both may write; there is no approval step) and `read_only`. They came from a build
-  instruction, not from the specification.
-* The screens' Role dropdown is a testing switch. Hiding it secures nothing.
+* The screens have **no role choice, role label or read-only mode**: the tool is for a CA automating their own work. The
+  backend still knows `preparer`, `reviewer` (both may write; there is no approval step) and `read_only`, and still refuses
+  writes from a `read_only` user. These came from build instructions, not from the specification.
 * To attach: replace `current_user` in `backend/app/api/deps.py` with the workbench's verified identity, check company
-  membership there for **every** endpoint (including those addressed by asset, block or other record ids), then remove the
-  dropdown (`TopBar.tsx`) and the header set in `frontend/src/api.ts`.
+  membership there for **every** endpoint (including those addressed by asset, block or other record ids), and replace the
+  fixed header in `frontend/src/api.ts` with whatever the workbench's login needs.
 * Do not expose the app on a network until this is done.
 
 ### 2. A Chartered Accountant

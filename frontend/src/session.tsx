@@ -1,12 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { api, setUserId as setApiUser } from "./api";
-import type { Entity, Me } from "./types";
-
-export const ROLE_OPTIONS = [
-  { id: 1, role: "preparer", label: "Preparer (id 1)" },
-  { id: 2, role: "reviewer", label: "Reviewer (id 2)" },
-  { id: 3, role: "read_only", label: "Viewer (id 3)" },
-] as const;
+import { api } from "./api";
+import type { Entity } from "./types";
 
 const FIRST_YEAR = 2025;
 
@@ -20,11 +14,7 @@ export function financialYears(today: Date = new Date()): number[] {
 }
 
 interface SessionValue {
-  userId: number;
-  setUserId: (id: number) => void;
-  me: Me | null;
-  meError: string | null;
-  canWrite: boolean;
+  loadError: string | null; // the companies could not be loaded: usually the backend is not running
   entities: Entity[];
   entity: Entity | null;
   entityId: number | null;
@@ -52,42 +42,28 @@ function recall(key: string): string | null {
 }
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [userId, setUserIdState] = useState<number>(() => Number(recall("oak.userId")) || 1);
   const [fy, setFyState] = useState<number>(() => Number(recall("oak.fy")) || currentFinancialYear());
   const [entityId, setEntityIdState] = useState<number | null>(() => Number(recall("oak.entityId")) || null);
-  const [me, setMe] = useState<Me | null>(null);
-  const [meError, setMeError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [entities, setEntities] = useState<Entity[]>([]);
-
-  setApiUser(userId); // set synchronously so child effects in this render already send the right header
-
-  useEffect(() => {
-    setMe(null);
-    setMeError(null);
-    api.me().then(setMe, (e: Error) => setMeError(e.message));
-  }, [userId]);
 
   const loadEntities = useCallback(() => {
     api.entities().then(
       (list) => {
+        setLoadError(null);
         setEntities(list);
         setEntityIdState((current) => (current && list.some((e) => e.id === current) ? current : (list[0]?.id ?? null)));
       },
-      () => setEntities([]),
+      (e: Error) => {
+        setEntities([]);
+        setLoadError(e.message);
+      },
     );
   }, []);
-  useEffect(loadEntities, [loadEntities, userId]);
+  useEffect(loadEntities, [loadEntities]);
 
   const value = useMemo<SessionValue>(() => ({
-    userId,
-    setUserId: (id) => {
-      remember("oak.userId", String(id));
-      setApiUser(id);
-      setUserIdState(id);
-    },
-    me,
-    meError,
-    canWrite: me !== null && me.role !== "read_only",
+    loadError,
     entities,
     entity: entities.find((e) => e.id === entityId) ?? null,
     entityId,
@@ -101,7 +77,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       remember("oak.fy", String(year));
       setFyState(year);
     },
-  }), [userId, me, meError, entities, entityId, fy, loadEntities]);
+  }), [loadError, entities, entityId, fy, loadEntities]);
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

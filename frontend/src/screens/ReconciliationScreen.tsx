@@ -15,7 +15,7 @@ const STATUS_TONE: Record<ReconLine["status"], Tone> = {
 };
 
 export default function ReconciliationScreen() {
-  const { entityId, fy, canWrite } = useSession();
+  const { entityId, fy } = useSession();
   const [basis, setBasis] = useState<BasisName>("schedule_ii");
   const tb = useAsync(() => (entityId ? api.trialBalance(entityId, fy) : Promise.resolve(null)), [entityId, fy]);
   const classes = useAsync(() => (entityId ? api.classes(entityId) : Promise.resolve([] as AssetClass[])), [entityId]);
@@ -56,7 +56,7 @@ export default function ReconciliationScreen() {
 
       <Section title="Ledger mapping" actions={<span className="hint">Link each Trial Balance account to a role and an asset class</span>}>
         {tb.data ? (
-          <MappingTable lines={tb.data.lines} mappings={mappings.data ?? []} classes={classes.data ?? []} canEdit={canWrite} onChanged={() => { mappings.reload(); tb.reload(); }} />
+          <MappingTable lines={tb.data.lines} mappings={mappings.data ?? []} classes={classes.data ?? []} onChanged={() => { mappings.reload(); tb.reload(); }} />
         ) : (
           <p className="muted">{tb.loading ? "Loading the Trial Balance..." : "The locked Trial Balance is needed to map its accounts."}</p>
         )}
@@ -71,8 +71,8 @@ export default function ReconciliationScreen() {
             <option value="schedule_ii">Schedule II basis</option>
             <option value="ind_as">Ind AS basis</option>
           </select>
-          <button type="button" className="primary" onClick={runNow} disabled={!canWrite || !locked || running || (mappings.data ?? []).length === 0}
-            title={!canWrite ? "Your role is read only" : !locked ? "Needs a locked Trial Balance" : (mappings.data ?? []).length === 0 ? "Map the accounts first" : undefined}>
+          <button type="button" className="primary" onClick={runNow} disabled={!locked || running || (mappings.data ?? []).length === 0}
+            title={!locked ? "Needs a locked Trial Balance" : (mappings.data ?? []).length === 0 ? "Map the accounts first" : undefined}>
             {running ? "Running..." : "Run reconciliation"}
           </button>
         </div>
@@ -85,7 +85,7 @@ export default function ReconciliationScreen() {
 
       <Section title="Findings">
         {findings.error && <ErrorBanner error={findings.error} />}
-        <FindingsList findings={findings.data ?? []} loading={findings.loading && !findings.data} canWrite={canWrite} onChanged={() => { findings.reload(); lastRun.reload(); }} />
+        <FindingsList findings={findings.data ?? []} loading={findings.loading && !findings.data} onChanged={() => { findings.reload(); lastRun.reload(); }} />
       </Section>
     </div>
   );
@@ -119,7 +119,7 @@ function TrialBalanceStatus({ tb, error, loading, fy }: { tb: import("../types")
 }
 
 function ThresholdSetting() {
-  const { entity, canWrite, reloadEntities } = useSession();
+  const { entity, reloadEntities } = useSession();
   const [value, setValue] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -144,9 +144,9 @@ function ThresholdSetting() {
   return (
     <form onSubmit={save} className="row threshold" aria-label="Capitalisation threshold">
       <Field label="Capitalisation threshold (INR)" hint="Additions below this are flagged as possible revenue expenditure" error={valid ? undefined : "Enter an amount"}>
-        <input inputMode="decimal" value={current} onChange={(e) => { setValue(e.target.value); setSaved(false); }} disabled={!canWrite} placeholder="e.g. 10000.00" />
+        <input inputMode="decimal" value={current} onChange={(e) => { setValue(e.target.value); setSaved(false); }} placeholder="e.g. 10000.00" />
       </Field>
-      <button type="submit" disabled={!canWrite || !valid || value === null}>Save</button>
+      <button type="submit" disabled={!valid || value === null}>Save</button>
       {saved && <Badge tone="ok">Saved</Badge>}
       {error && <span className="field-error">{error}</span>}
     </form>
@@ -154,21 +154,21 @@ function ThresholdSetting() {
 }
 
 // ------------------------------------------------------------------------------------------------ mapping ---------
-function MappingTable({ lines, mappings, classes, canEdit, onChanged }: { lines: TbLine[]; mappings: Mapping[]; classes: AssetClass[]; canEdit: boolean; onChanged: () => void }) {
+function MappingTable({ lines, mappings, classes, onChanged }: { lines: TbLine[]; mappings: Mapping[]; classes: AssetClass[]; onChanged: () => void }) {
   const byCode = new Map(mappings.map((m) => [m.account_code, m]));
   return (
     <div className="table-wrap">
       <table aria-label="Ledger mapping">
         <thead><tr><th>Account</th><th>Name</th><th>Group</th><th className="r">Closing balance</th><th>Role</th><th>Asset class</th><th /></tr></thead>
         <tbody>
-          {lines.map((l) => <MappingRow key={l.account_code} line={l} mapping={byCode.get(l.account_code)} classes={classes} canEdit={canEdit} onChanged={onChanged} />)}
+          {lines.map((l) => <MappingRow key={l.account_code} line={l} mapping={byCode.get(l.account_code)} classes={classes} onChanged={onChanged} />)}
         </tbody>
       </table>
     </div>
   );
 }
 
-function MappingRow({ line, mapping, classes, canEdit, onChanged }: { line: TbLine; mapping: Mapping | undefined; classes: AssetClass[]; canEdit: boolean; onChanged: () => void }) {
+function MappingRow({ line, mapping, classes, onChanged }: { line: TbLine; mapping: Mapping | undefined; classes: AssetClass[]; onChanged: () => void }) {
   const { entityId } = useSession();
   const [role, setRole] = useState<LedgerRole | "">(mapping?.role ?? "");
   const [classId, setClassId] = useState<string>(mapping?.asset_class_id ? String(mapping.asset_class_id) : "");
@@ -214,20 +214,20 @@ function MappingRow({ line, mapping, classes, canEdit, onChanged }: { line: TbLi
       <td className="small muted">{line.group_name}</td>
       <td className="r"><Money value={line.closing_balance} brackets /></td>
       <td>
-        <select aria-label={`Role of ${line.account_code}`} value={role} disabled={!canEdit} onChange={(e) => setRole(e.target.value as LedgerRole | "")}>
+        <select aria-label={`Role of ${line.account_code}`} value={role} onChange={(e) => setRole(e.target.value as LedgerRole | "")}>
           <option value="">{"—"} not mapped {"—"}</option>
           {ROLES.map((r) => <option key={r} value={r}>{LEDGER_ROLE_LABEL[r]}</option>)}
         </select>
       </td>
       <td>
-        <select aria-label={`Class of ${line.account_code}`} value={classId} disabled={!canEdit || role === ""} onChange={(e) => setClassId(e.target.value)}>
+        <select aria-label={`Class of ${line.account_code}`} value={classId} disabled={role === ""} onChange={(e) => setClassId(e.target.value)}>
           <option value="">{needsClass ? "Choose a class..." : "Whole entity"}</option>
           {classes.map((c) => <option key={c.id} value={c.id}>{c.code}</option>)}
         </select>
       </td>
       <td className="nowrap">
-        {canEdit && <button type="button" onClick={save} disabled={busy || !dirty || !valid} aria-label={`Save mapping of ${line.account_code}`}>Save</button>}
-        {canEdit && mapping && <button type="button" className="link" onClick={remove} disabled={busy} aria-label={`Remove mapping of ${line.account_code}`}>Remove</button>}
+        <button type="button" onClick={save} disabled={busy || !dirty || !valid} aria-label={`Save mapping of ${line.account_code}`}>Save</button>
+        {mapping && <button type="button" className="link" onClick={remove} disabled={busy} aria-label={`Remove mapping of ${line.account_code}`}>Remove</button>}
         {error && <div className="field-error small">{error}</div>}
       </td>
     </tr>
@@ -304,7 +304,7 @@ function TieOutGroup({ title, lines }: { title: string; lines: ReconLine[] }) {
 }
 
 // ------------------------------------------------------------------------------------------------ findings --------
-function FindingsList({ findings, loading, canWrite, onChanged }: { findings: Finding[]; loading: boolean; canWrite: boolean; onChanged: () => void }) {
+function FindingsList({ findings, loading, onChanged }: { findings: Finding[]; loading: boolean; onChanged: () => void }) {
   const [status, setStatus] = useState<"" | "open" | "resolved">("");
   const shown = findings.filter((f) => !status || f.status === status);
   const open = findings.filter((f) => f.status === "open");
@@ -321,12 +321,12 @@ function FindingsList({ findings, loading, canWrite, onChanged }: { findings: Fi
         </select>
       </div>
       {shown.length === 0 && <p className="muted">No findings{status ? ` that are ${status}` : ""}.</p>}
-      {shown.map((f) => <FindingItem key={f.id} finding={f} canWrite={canWrite} onChanged={onChanged} />)}
+      {shown.map((f) => <FindingItem key={f.id} finding={f} onChanged={onChanged} />)}
     </div>
   );
 }
 
-function FindingItem({ finding: f, canWrite, onChanged }: { finding: Finding; canWrite: boolean; onChanged: () => void }) {
+function FindingItem({ finding: f, onChanged }: { finding: Finding; onChanged: () => void }) {
   const [explaining, setExplaining] = useState(false);
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -359,7 +359,7 @@ function FindingItem({ finding: f, canWrite, onChanged }: { finding: Finding; ca
       </div>
       <p>{f.message}</p>
       {f.status === "resolved" && f.resolution_note && <p className="small"><strong>{f.resolution_kind === "explained" ? "Explanation" : "Closed"}:</strong> {f.resolution_note}</p>}
-      {explainable && canWrite && !explaining && <button type="button" onClick={() => setExplaining(true)} aria-label={`Explain finding ${f.id}`}>Explain</button>}
+      {explainable && !explaining && <button type="button" onClick={() => setExplaining(true)} aria-label={`Explain finding ${f.id}`}>Explain</button>}
       {f.status === "open" && !explainable && <p className="hint">This one is closed by fixing its cause (for example adding the missing justification), not by explaining it.</p>}
       {explaining && (
         <form onSubmit={submit} className="stack inset" aria-label={`Explain finding ${f.id}`}>

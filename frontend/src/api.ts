@@ -1,7 +1,7 @@
-// The only place that talks to the backend. Every call sends the X-User-Id header of the role chosen in the top bar.
+// The only place that talks to the backend. Every call sends the X-User-Id header of the default user.
 import type {
   Asset, AssetClass, AssetEvent, Basis, BasisName, Block, BlockCompute, BookRow, Entity, EntityBook, EntityRecompute, Finding,
-  LedgerRole, Mapping, Me, ReconRun, ReconRunSummary, RuleInfo, TrialBalance,
+  LedgerRole, Mapping, ReconRun, ReconRunSummary, RuleInfo, TrialBalance,
   ComponentAssessment, ComponentPolicy, ComponentState, ComponentStatus,
   Programme, Treatment, VerificationHistoryEntry, VerificationRecord, VerificationReport,
   AssetBook, RevaluationReport, TitleDeed, TitleDeedReport,
@@ -20,13 +20,9 @@ export class ApiError extends Error {
   }
 }
 
-let currentUserId = 1;
-export function setUserId(id: number): void {
-  currentUserId = id;
-}
-export function getUserId(): number {
-  return currentUserId;
-}
+/** The app has no sign-in. Every request is made as this one default user, so the change history (who recorded what) keeps
+ * working. This is NOT security: the workbench's login has to replace it before the app is shared (see docs/HANDOVER.md). */
+export const DEFAULT_USER_ID = 1;
 
 /** FastAPI sends either {"detail": "text"} or {"detail": [{loc, msg}, ...]} - turn both into one readable sentence. */
 export function describeError(body: unknown, status: number): string {
@@ -56,7 +52,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   try {
     response = await fetch(path, {
       method,
-      headers: { "Content-Type": "application/json", "X-User-Id": String(currentUserId) },
+      headers: { "Content-Type": "application/json", "X-User-Id": String(DEFAULT_USER_ID) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
@@ -76,7 +72,6 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 const get = <T>(path: string, params?: Record<string, string | number | boolean | undefined | null>) => request<T>("GET", path + qs(params));
 
 export const api = {
-  me: () => get<Me>("/api/me"),
   entities: () => get<Entity[]>("/api/entities"),
   patchEntity: (id: number, body: { capitalisation_threshold?: string | null; spine_ref?: string | null }) =>
     request<Entity>("PATCH", `/api/entities/${id}`, body),

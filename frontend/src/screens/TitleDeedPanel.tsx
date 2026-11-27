@@ -3,19 +3,17 @@ import { api } from "../api";
 import { Badge, Banner, ErrorBanner, Field, Loading, Section } from "../components/ui";
 import { fmtDate, humanise } from "../format";
 import { useAsync } from "../hooks";
-import { useSession } from "../session";
 import type { Asset, TitleDeed } from "../types";
 import { todayIso } from "./ComponentThresholds";
 
 /** The title-deed card of an immovable property (land or building): the current answer, its history and the form. */
 export default function TitleDeedPanel({ asset, onChanged }: { asset: Asset; onChanged: () => void }) {
-  const { canWrite } = useSession();
   const history = useAsync(() => api.titleDeedHistory(asset.id), [asset.id]);
   const [editing, setEditing] = useState(false);
   const current = history.data?.at(-1) ?? null;
 
   return (
-    <Section title="Title deed (immovable property)" actions={canWrite && !editing && history.data &&
+    <Section title="Title deed (immovable property)" actions={!editing && history.data &&
       <button type="button" onClick={() => setEditing(true)}>{current ? "Update answer" : "Answer"}</button>}>
       <ErrorBanner error={history.error} />
       {!history.data ? (history.loading ? <Loading what="Loading the title deed" /> : null) : !current ? (

@@ -98,13 +98,5 @@ describe("Reconciliation", () => {
     expect(within(item).getByText("Timing of year end invoice")).toBeInTheDocument();
   });
 
-  it("lets a viewer look but not run or map", async () => {
-    localStorage.setItem("oak.userId", "3");
-    mockApi(base());
-    renderWithSession(<ReconciliationScreen />);
-    await screen.findByRole("table", { name: "Register versus locked Trial Balance" });
-    await waitFor(() => expect(screen.getByRole("button", { name: "Run reconciliation" })).toBeDisabled());
-    expect(screen.queryByRole("button", { name: "Save mapping of 1001" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Explain finding/ })).toBeNull();
-  });
+
 });

@@ -188,7 +188,7 @@ function Outside({ title, label, rows, note }: { title: string; label: string; r
 
 /** Screen 6: the deferred tax bridge. */
 export default function DeferredTaxBridge() {
-  const { entityId, fy, canWrite } = useSession();
+  const { entityId, fy } = useSession();
   const [chosen, setChosen] = useState<BasisName | null>(null);
   const [recording, setRecording] = useState(false);
   const report = useAsync(() => (entityId ? api.deferredTax(entityId, fy, chosen) : Promise.resolve(null)), [entityId, fy, chosen]);
@@ -214,13 +214,13 @@ export default function DeferredTaxBridge() {
         </div>
       </Section>
 
-      <Section title="Tax rate" actions={canWrite && !recording ? <button type="button" onClick={() => setRecording(true)}>Record a rate</button> : undefined}>
+      <Section title="Tax rate" actions={!recording ? <button type="button" onClick={() => setRecording(true)}>Record a rate</button> : undefined}>
         <dl className="facts compact">
           {([[data.fy_label, data.rate], [data.previous_fy_label, data.previous_rate]] as const).map(([label, r]) => (
             <div key={label}><dt>{label}</dt><dd>{r ? `${Number(r.rate_pct)}% – ${r.reason}` : "Not recorded"}</dd></div>
           ))}
         </dl>
-        {recording && canWrite && (
+        {recording && (
           <DeferredTaxRateForm entityId={entityId} years={[{ year: fy, label: data.fy_label }, { year: fy - 1, label: data.previous_fy_label }]}
             onCancel={() => setRecording(false)} onDone={() => { setRecording(false); report.reload(); }} />
         )}

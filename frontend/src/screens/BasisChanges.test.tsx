@@ -11,7 +11,7 @@ beforeEach(() => localStorage.clear());
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const open = async (over = {}) => {
-  renderWithSession(<BasisRow asset={asset(over)} basis={basis()} revisions={[]} canEdit onSaved={() => {}} />);
+  renderWithSession(<BasisRow asset={asset(over)} basis={basis()} revisions={[]} onSaved={() => {}} />);
   await userEvent.click(screen.getByRole("button", { name: "Edit schedule_ii basis" }));
 };
 const retype = async (value: string) => {
@@ -64,11 +64,10 @@ describe("Changing how an asset in use is depreciated", () => {
   });
 
   it("shows the history of changes", () => {
-    renderWithSession(<BasisRow asset={asset()} basis={basis()} canEdit={false} onSaved={() => {}} revisions={[{
+    renderWithSession(<BasisRow asset={asset()} basis={basis()} onSaved={() => {}} revisions={[{
       id: 1, basis: "schedule_ii", kind: "estimate", effective_from: "2026-04-01", previous_method: "straight_line", previous_useful_life_years: "15.00",
       previous_residual: "0.00", method: "straight_line", useful_life_years: "10.00", residual: "0.00", reason: "Engineer report" }]} />);
     expect(within(screen.getByRole("list", { name: "Schedule II changes" })).getByText(/From 1 Apr 2026 \(change in estimate\)/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Edit/ })).toBeNull();
   });
 });
 
@@ -96,12 +95,5 @@ describe("Yearly review", () => {
     expect(m.lastCall("POST", "/api/basis-reviews")?.body).toMatchObject({ fy_start_year: 2026, asset_ids: [1], reviewed_by: "A. Rao" });
   });
 
-  it("gives a viewer nothing to record", async () => {
-    localStorage.setItem("oak.userId", "3");
-    mockApi({ "GET /api/basis-reviews": report });
-    renderWithSession(<YearlyReview onChanged={() => {}} />);
-    await screen.findByRole("table", { name: "Yearly review" });
-    expect(screen.queryByRole("group", { name: "Record review" })).toBeNull();
-    expect(screen.queryByLabelText("Select PM-001")).toBeNull();
-  });
+
 });

@@ -86,13 +86,6 @@ describe("Thresholds drawer", () => {
     expect(m.lastCall("POST", "/api/component-policies")?.body).toEqual({ entity_id: 1, asset_class_id: 10, effective_from: "2026-04-01", cost_threshold: "500000", part_pct_guidance: null, note: null });
   });
 
-  it("gives a viewer no form", async () => {
-    localStorage.setItem("oak.userId", "3");
-    mockApi({ "GET /api/component-policies": [policy] });
-    renderWithSession(<ComponentThresholds classes={[classPM]} onChanged={() => {}} />);
-    expect(await screen.findByRole("table", { name: "Threshold history" })).toBeInTheDocument();
-    expect(screen.queryByRole("form", { name: "Set component threshold" })).toBeNull();
-  });
 });
 
 describe("Asset drawer: components", () => {

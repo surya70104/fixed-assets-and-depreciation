@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { assets, bookRows, classPM, classSW } from "./test/fixtures";
-import { mockApi } from "./test/fakeApi";
+import { mockApi, reply } from "./test/fakeApi";
 
 const routes = {
   "GET /api/asset-classes": [classPM, classSW],
@@ -34,15 +34,36 @@ describe("App frame", () => {
     await waitFor(() => expect(m.callsTo("GET", "/api/deferred-tax").length).toBeGreaterThan(0));
   });
 
-  it("sends the chosen role and disables writing for the viewer", async () => {
+  it("opens ready to work: no role to choose or read, and an old saved viewer choice is ignored", async () => {
+    localStorage.setItem("oak.userId", "3"); // left behind by the earlier Role dropdown
     const m = mockApi(routes);
     render(<App />);
-    await waitFor(() => expect(screen.getByRole("button", { name: "+ Asset class" })).toBeEnabled());
-    await userEvent.selectOptions(screen.getByLabelText("Role"), "3");
-    await waitFor(() => expect(m.calls.some((c) => c.headers["X-User-Id"] === "3")).toBe(true));
-    expect(await screen.findByText(/signed in as a viewer/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "+ Asset class" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "+ Register asset" })).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole("button", { name: "+ Register asset" })).toBeEnabled());
+    expect(screen.getByRole("button", { name: "+ Asset class" })).toBeEnabled();
+    expect(screen.queryByLabelText("Role")).toBeNull();
+    expect(m.calls.every((c) => c.headers["X-User-Id"] === "1")).toBe(true);
+  });
+
+  it("shows no role label or viewer message on any of the six screens", async () => {
+    const m = mockApi(routes);
+    render(<App />);
+    const nav = await screen.findByRole("navigation", { name: "Screens" });
+    const asked: Record<string, string> = { Register: "/api/assets", Blocks: "/api/blocks", Reconciliation: "/api/spine/trial-balance",
+      Verification: "/api/verification/programmes", CWIP: "/api/cwip", Outputs: "/api/schedule-iii" };
+    for (const [name, path] of Object.entries(asked)) {
+      await userEvent.click(within(nav).getByRole("button", { name: new RegExp(name) }));
+      await waitFor(() => expect(m.callsTo("GET", path).length).toBeGreaterThan(0));
+      expect(document.body.textContent).not.toMatch(/viewer|preparer|reviewer|read.only|signed in|signing in|your role/i);
+    }
+    expect(m.callsTo("GET", "/api/me")).toHaveLength(0);
+    expect(m.calls.every((c) => c.headers["X-User-Id"] === "1")).toBe(true);
+  });
+
+  it("says so when the companies cannot be loaded, instead of looking empty", async () => {
+    mockApi({ ...routes, "GET /api/entities": () => reply(401, { detail: "Unknown or inactive user" }) });
+    render(<App />);
+    expect(await screen.findByText("Could not load your companies")).toBeInTheDocument();
+    expect(screen.getByText("Unknown or inactive user")).toBeInTheDocument();
   });
 
   it("asks for the other financial year", async () => {
